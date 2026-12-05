@@ -1,0 +1,20 @@
+# Dependencies & build output
+node_modules/
+dist/
+.vite/
+
+# Environment & secret files
+.env
+.env.*
+!.env.example
+
+# Local database & backup files
+*.db
+*.sqlite
+*.sqlite3
+
+# Logs & OS artifacts
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db

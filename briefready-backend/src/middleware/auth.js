@@ -1,0 +1,72 @@
+import crypto from 'node:crypto';
+import { AppError } from '../utils/errors.js';
+
+export const SESSION_COOKIE = 'br_session';
+export const CSRF_COOKIE = 'br_csrf';
+
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+function cookieOptions(config, { httpOnly = true, maxAge } = {}) {
+  const sameSite = config.cookieSameSite || (config.isProd ? 'none' : 'lax');
+  const secure = config.isProd || sameSite === 'none';
+  return {
+    httpOnly,
+    secure,
+    sameSite,
+    path: '/',
+    ...(maxAge !== undefined ? { maxAge } : {}),
+  };
+}
+
+export function setSessionCookies(res, config, { rawToken, csrfToken, expiresAt }) {
+  const maxAge = Math.max(1000, new Date(expiresAt).getTime() - Date.now());
+  res.cookie(SESSION_COOKIE, rawToken, cookieOptions(config, { httpOnly: true, maxAge }));
+  res.cookie(CSRF_COOKIE, csrfToken, cookieOptions(config, { httpOnly: false, maxAge }));
+}
+
+export function clearSessionCookies(res, config) {
+  res.clearCookie(SESSION_COOKIE, cookieOptions(config, { httpOnly: true }));
+  res.clearCookie(CSRF_COOKIE, cookieOptions(config, { httpOnly: false }));
+}
+
+export function attachSession(authRepo) {
+  return async (req, _res, next) => {
+    try {
+      const token = req.cookies?.[SESSION_COOKIE];
+      if (!token) {
+        req.user = null;
+        req.session = null;
+        return next();
+      }
+      const found = await authRepo.findSession(token);
+      req.user = found ? found.user : null;
+      req.session = found ? found.session : null;
+      return next();
+    } catch (err) {
+      return next(err);
+    }
+  };
+}
+
+export function requireAuth(req, _res, next) {
+  if (!req.user || !req.session) {
+    return next(new AppError(401, 'UNAUTHENTICATED', 'Authentication required. Please sign in to continue.'));
+  }
+  return next();
+}
+
+export function requireCsrf(req, _res, next) {
+  if (SAFE_METHODS.has(req.method)) return next();
+  if (!req.session) return next();
+
+  const headerToken = String(req.headers['x-csrf-token'] || '');
+  const expected = String(req.session.csrfToken || '');
+
+  const a = Buffer.from(headerToken, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  if (!headerToken || a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    return next(new AppError(403, 'CSRF_INVALID', 'Invalid or missing CSRF token.'));
+  }
+  return next();
+}
+
