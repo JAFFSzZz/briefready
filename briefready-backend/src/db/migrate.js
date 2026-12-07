@@ -81,7 +81,8 @@ if (isMain) {
   }
 
   const target = describeDbTarget(config.databaseUrl);
-  const isRemoteTarget = /\.render\.com$/i.test(target.host) || target.host.startsWith('dpg-');
+  const isRemoteTarget =
+    /\.(?:render\.com|supabase\.(?:com|co))$/i.test(target.host) || target.host.startsWith('dpg-');
 
   if ((config.isProd || isRemoteTarget) && !dryRun && !confirmProd) {
     console.error(

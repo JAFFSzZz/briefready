@@ -51,13 +51,13 @@ export function getConfig(overrides = {}) {
 
   const databaseUrl = cleanSecret(env.DATABASE_URL);
   const rawSsl = String(env.DATABASE_SSL || 'auto').trim().toLowerCase();
-  const isRemoteRenderHost = /\.render\.com(?:[:/]|$)/i.test(databaseUrl);
+  const isRemoteSslHost = /\.(?:render\.com|supabase\.(?:com|co))(?:[:/]|$)/i.test(databaseUrl);
   const databaseSsl =
     rawSsl === 'true'
       ? true
       : rawSsl === 'false'
         ? false
-        : isRemoteRenderHost || /sslmode=require|ssl=true/i.test(databaseUrl);
+        : isRemoteSslHost || /sslmode=require|ssl=true/i.test(databaseUrl);
 
   const sessionTtlHours = Math.max(1, Number(env.SESSION_TTL_HOURS) || 24 * 7);
   const cookieSameSiteRaw = String(env.COOKIE_SAME_SITE || '').trim().toLowerCase();

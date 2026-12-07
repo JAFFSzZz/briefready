@@ -329,7 +329,7 @@ test('Database validation: unconfigured DATABASE_URL returns 503 DATABASE_UNAVAI
 });
 
 
-test('Config: DATABASE_SSL=auto handles Render internal vs external hosts safely', async () => {
+test('Config: DATABASE_SSL=auto handles Render internal, Render external, and Supabase pooler hosts safely', async () => {
   const { getConfig } = await import('../src/config/env.js');
   const internalCfg = getConfig({
     NODE_ENV: 'production',
@@ -344,4 +344,11 @@ test('Config: DATABASE_SSL=auto handles Render internal vs external hosts safely
     DATABASE_SSL: 'auto',
   });
   assert.equal(externalCfg.databaseSsl, true);
+
+  const supabasePoolerCfg = getConfig({
+    NODE_ENV: 'production',
+    DATABASE_URL: 'postgresql://postgres.projref:pw@aws-0-ap-south-1.pooler.supabase.com:5432/postgres',
+    DATABASE_SSL: 'auto',
+  });
+  assert.equal(supabasePoolerCfg.databaseSsl, true);
 });
