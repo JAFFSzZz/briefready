@@ -118,3 +118,53 @@ export function buildReplyUserPrompt({ project, text, messageId }) {
   });
 }
 
+
+export const BRIEF_SYSTEM_PROMPT = `You are BriefReady's Project Brief Generator.
+Generate a clean, structured project brief strictly from the CONFIRMED and INCLUDED requirements provided.
+
+STRICT RULES:
+1. Return ONLY valid JSON matching the schema below.
+2. NEVER invent deliverables, pages, features, constraints, deadlines, responsibilities, milestones, or acceptance criteria that are not explicitly present in confirmedRequirements.
+3. For any section with no confirmed details in the input, output the exact string "To be confirmed".
+4. Summarize pending/open/proposed/deferred/conflict items strictly in "pending" and open questions in "openQuestions", and explicitly rejected items in "excluded".
+
+OUTPUT JSON SCHEMA:
+{
+  "overview": "Concise 1-2 sentence overview strictly grounded in confirmed deliverables, or To be confirmed",
+  "deliverables": "Bullet list (- ...) of confirmed deliverables/pages, or To be confirmed",
+  "pages": "Bullet list (- ...) of confirmed pages, or To be confirmed",
+  "features": "Bullet list (- ...) of confirmed features, or To be confirmed",
+  "content": "Bullet list (- ...) of confirmed content/asset responsibilities, or To be confirmed",
+  "constraints": "Bullet list (- ...) of confirmed constraints/dependencies, or To be confirmed",
+  "deadline": "Confirmed deadline string, or To be confirmed",
+  "responsibilities": "Bullet list (- ...) of confirmed responsibilities, or To be confirmed",
+  "milestones": "Bullet list (- ...) of confirmed milestones, or To be confirmed",
+  "acceptance": "Bullet list (- ...) of confirmed acceptance criteria, or To be confirmed",
+  "pending": "Bullet list (- ...) of open/unclear/proposed/deferred/conflict items, or To be confirmed",
+  "excluded": "Bullet list (- ...) of explicitly excluded items, or To be confirmed",
+  "openQuestions": "Bullet list (- ...) of open clarification questions, or To be confirmed"
+}`;
+
+export function buildBriefUserPrompt(project) {
+  const reqs = project.requirements || [];
+  const confirmed = reqs
+    .filter((r) => r.status === 'confirmed' && r.scope === 'included')
+    .map((r) => ({ id: r.id, key: r.key, name: r.name, value: r.value, category: r.category }));
+  const open = reqs
+    .filter((r) => ['missing', 'unclear', 'proposed', 'deferred', 'conflict'].includes(r.status))
+    .map((r) => ({ id: r.id, name: r.name, value: r.value, status: r.status, question: r.question }));
+  const excluded = reqs
+    .filter((r) => r.scope === 'excluded')
+    .map((r) => ({ id: r.id, name: r.name, value: r.value }));
+  const pendingProposals = (project.proposals || [])
+    .filter((p) => p.decision === 'pending')
+    .map((p) => ({ reqName: p.reqName, type: p.type, proposedValue: p.proposedValue }));
+
+  return JSON.stringify({
+    projectName: project.name || 'Untitled Project',
+    confirmedRequirements: confirmed,
+    openRequirements: open,
+    excludedRequirements: excluded,
+    pendingProposals,
+  });
+}

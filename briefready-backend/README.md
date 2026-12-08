@@ -71,15 +71,15 @@ A root [render.yaml](../render.yaml) Blueprint is provided for deploying Postgre
 **Backend (`briefready-backend`):**
 - `NODE_ENV=production`
 - `PORT` *(injected automatically by Render)*
-- `DATABASE_URL` *(auto-linked from `briefready-db` via `render.yaml`, or paste Internal Database URL)*
-- `DATABASE_SSL=auto` *(uses plain TCP on Render internal `dpg-*` hostnames and TLS on external `.render.com` hostnames)*
+- `DATABASE_URL` *(Supabase Shared Pooler port `5432` URI)*
+- `DATABASE_SSL=true`
 - `COOKIE_SAME_SITE=none` *(required for HTTPS cross-origin cookies between Static Site and Web Service)*
 - `CORS_ORIGIN=https://<your-frontend-service>.onrender.com`
 - `SESSION_TTL_HOURS=168`
 - `AUTH_RATE_LIMIT_MAX=15`
-- `LLM_PROVIDER=openai` *(or `gemini`, `anthropic`, `openai-compatible`)*
-- `LLM_MODEL=gpt-4o-mini` *(or your chosen provider model)*
-- `LLM_API_KEY=<your-provider-api-key>` *(or provider-specific `OPENAI_API_KEY` / `GEMINI_API_KEY` / `ANTHROPIC_API_KEY`)*
+- `LLM_PROVIDER=gemini`
+- `GEMINI_MODEL=gemini-2.5-flash` *(or any available free-tier Gemini model)*
+- `GEMINI_API_KEY=<your-gemini-api-key>` *(from Google AI Studio; backend-only)*
 - `LLM_TIMEOUT_MS=35000`
 - `MOCK_MODE=false`
 

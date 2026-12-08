@@ -3,13 +3,7 @@ import dotenv from 'dotenv';
 dotenv.config();
 
 const PLACEHOLDER_RE = /^(your_|replace_|changeme|placeholder|example|xxx|<)/i;
-
-const DEFAULT_MODELS = {
-  openai: 'gpt-4o-mini',
-  'openai-compatible': 'gpt-4o-mini',
-  gemini: 'gemini-2.5-flash',
-  anthropic: 'claude-3-5-sonnet-latest',
-};
+const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
 
 function cleanSecret(val) {
   const s = String(val || '').trim();
@@ -19,6 +13,7 @@ function cleanSecret(val) {
 
 /**
  * Resolve runtime configuration from environment variables (or test overrides).
+ * Uses Google Gemini via `process.env.GEMINI_API_KEY` and `process.env.GEMINI_MODEL`.
  * Never logs or returns secret values in public diagnostics.
  */
 export function getConfig(overrides = {}) {
@@ -26,23 +21,19 @@ export function getConfig(overrides = {}) {
   const nodeEnv = (env.NODE_ENV || 'development').trim().toLowerCase();
   const isProd = nodeEnv === 'production';
 
-  const provider = (env.LLM_PROVIDER || 'openai').trim().toLowerCase();
-  const providerKeyMap = {
-    openai: env.OPENAI_API_KEY,
-    'openai-compatible': env.OPENAI_API_KEY,
-    gemini: env.GEMINI_API_KEY,
-    anthropic: env.ANTHROPIC_API_KEY,
-  };
-
-  const apiKey = cleanSecret(env.LLM_API_KEY) || cleanSecret(providerKeyMap[provider]);
-  const model = (env.LLM_MODEL || DEFAULT_MODELS[provider] || DEFAULT_MODELS.openai).trim();
-  const baseUrl = (env.LLM_BASE_URL || '').trim().replace(/\/$/, '');
+  const provider = (env.LLM_PROVIDER || 'gemini').trim().toLowerCase();
+  const apiKey = cleanSecret(env.GEMINI_API_KEY) || cleanSecret(env.LLM_API_KEY);
+  const hasApiKey = Boolean(apiKey);
+  const model = (env.GEMINI_MODEL || env.LLM_MODEL || DEFAULT_GEMINI_MODEL).trim();
   const timeoutMs = Math.max(3000, Number(env.LLM_TIMEOUT_MS) || 35000);
   const port = Number(env.PORT) || 5000;
 
-  // Mock mode is strictly forbidden in production to prevent silent fake AI responses.
-  const rawMock = String(env.MOCK_MODE || 'false').trim().toLowerCase() === 'true';
-  const mockMode = !isProd && rawMock;
+  // Mock mode fallback when no Gemini key is configured in non-production, unless MOCK_MODE=false.
+  // Production never silently replaces real AI with mock output.
+  const rawMockStr = String(env.MOCK_MODE ?? 'auto').trim().toLowerCase();
+  const rawMockRequested = rawMockStr === 'true';
+  const mockMode =
+    !isProd && (rawMockStr === 'true' || (rawMockStr === 'auto' && !hasApiKey));
 
   const corsOrigins = String(env.CORS_ORIGIN || 'http://localhost:5173')
     .split(',')
@@ -77,12 +68,11 @@ export function getConfig(overrides = {}) {
     corsOrigins,
     provider,
     model,
-    baseUrl,
     apiKey,
-    hasApiKey: Boolean(apiKey),
+    hasApiKey,
     timeoutMs,
     mockMode,
-    rawMockRequested: rawMock,
+    rawMockRequested,
     databaseUrl,
     hasDatabase: Boolean(databaseUrl),
     databaseSsl,

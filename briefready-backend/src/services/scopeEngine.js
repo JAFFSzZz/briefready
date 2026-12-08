@@ -2,8 +2,10 @@ import { AppError } from '../utils/errors.js';
 import { callLlmJson } from './llmClient.js';
 import {
   ANALYZE_SYSTEM_PROMPT,
+  BRIEF_SYSTEM_PROMPT,
   REPLY_SYSTEM_PROMPT,
   buildAnalyzeUserPrompt,
+  buildBriefUserPrompt,
   buildReplyUserPrompt,
 } from './prompts.js';
 import { runMockAnalyze, runMockProcessReply } from './mockService.js';
@@ -25,13 +27,13 @@ function ensureAiOrExplicitMock(config) {
     throw new AppError(
       503,
       'MISSING_API_KEY',
-      `LLM provider "${config.provider}" is not configured (missing API key). Configure LLM_API_KEY on the backend, or enable MOCK_MODE=true for local development only.`
+      `AI provider "${config.provider}" is not configured (missing GEMINI_API_KEY). Set GEMINI_API_KEY on the backend, or enable MOCK_MODE=true for local development only.`
     );
   }
   return 'ai';
 }
 
-export async function analyzeRequestService(input, { config, llmCall = callLlmJson, fetchFn } = {}) {
+export async function analyzeRequestService(input, { config, llmCall = callLlmJson, clientFactory } = {}) {
   const mode = ensureAiOrExplicitMock(config);
   if (mode === 'mock') {
     return runMockAnalyze(input);
@@ -41,7 +43,7 @@ export async function analyzeRequestService(input, { config, llmCall = callLlmJs
     systemPrompt: ANALYZE_SYSTEM_PROMPT,
     userPrompt: buildAnalyzeUserPrompt(input),
     config,
-    fetchFn,
+    clientFactory,
   });
 
   const parsed = parseJsonSafely(rawText);
@@ -54,7 +56,7 @@ export async function analyzeRequestService(input, { config, llmCall = callLlmJs
   };
 }
 
-export async function processReplyService(input, { config, llmCall = callLlmJson, fetchFn } = {}) {
+export async function processReplyService(input, { config, llmCall = callLlmJson, clientFactory } = {}) {
   const mode = ensureAiOrExplicitMock(config);
   if (mode === 'mock') {
     return runMockProcessReply(input);
@@ -64,7 +66,7 @@ export async function processReplyService(input, { config, llmCall = callLlmJson
     systemPrompt: REPLY_SYSTEM_PROMPT,
     userPrompt: buildReplyUserPrompt(input),
     config,
-    fetchFn,
+    clientFactory,
   });
 
   const parsed = parseJsonSafely(rawText);
@@ -117,7 +119,6 @@ export function validateScopeService(project, { config } = {}) {
       });
     }
 
-    // Verify stored offsets match the immutable message text if messages were provided
     for (const ev of evidence) {
       const msgText = messageMap.get(ev.messageId);
       if (typeof msgText === 'string' && ev.end > ev.start) {
@@ -139,11 +140,7 @@ export function validateScopeService(project, { config } = {}) {
   };
 }
 
-/**
- * Generates a structured project brief strictly from confirmed & included requirements.
- * Unresolved items remain "To be confirmed" — nothing is invented.
- */
-export function generateBriefService(project, { config } = {}) {
+export function buildDeterministicBrief(project) {
   const reqs = project.requirements || [];
   const conf = reqs.filter((r) => r.status === 'confirmed' && r.scope === 'included');
   const open = reqs.filter((r) => ['missing', 'unclear', 'proposed', 'deferred', 'conflict'].includes(r.status));
@@ -173,11 +170,9 @@ export function generateBriefService(project, { config } = {}) {
       .map((p) => `- Proposed by client reply, awaiting review: ${p.reqName}`),
   ];
 
-  const openQuestionsList = open
-    .filter((r) => r.question)
-    .map((r) => `- ${r.question}`);
+  const openQuestionsList = open.filter((r) => r.question).map((r) => `- ${r.question}`);
 
-  const fields = {
+  return {
     name: project.name || 'Untitled Project',
     overview: deliverableSummary
       ? `${project.name || 'Project'}: ${deliverableSummary.value} based strictly on confirmed client requirements.`
@@ -199,10 +194,65 @@ export function generateBriefService(project, { config } = {}) {
     excluded: joinLines(reqs.filter((r) => r.scope === 'excluded').map((r) => `- ${r.name}`)),
     openQuestions: joinLines(openQuestionsList),
   };
+}
+
+function pickValidatedField(aiValue, deterministicValue) {
+  // Never allow AI to invent a field when deterministic confirmed-only data is "To be confirmed"
+  if (deterministicValue === TBC) return TBC;
+  const s = typeof aiValue === 'string' ? aiValue.trim() : '';
+  return s || deterministicValue;
+}
+
+/**
+ * Generates a structured project brief using Google Gemini when configured,
+ * or falls back to deterministic mock brief assembly when in mock mode.
+ * Grounded strictly in confirmed & included requirements; unresolved fields remain "To be confirmed".
+ */
+export async function generateBriefService(project, { config, llmCall = callLlmJson, clientFactory } = {}) {
+  const baseline = buildDeterministicBrief(project);
+  const mode = ensureAiOrExplicitMock(config);
+
+  if (mode === 'mock') {
+    return {
+      fields: baseline,
+      source: 'mock',
+    };
+  }
+
+  const rawText = await llmCall({
+    systemPrompt: BRIEF_SYSTEM_PROMPT,
+    userPrompt: buildBriefUserPrompt(project),
+    config,
+    clientFactory,
+  });
+
+  const parsed = parseJsonSafely(rawText);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new AppError(502, 'INVALID_LLM_OUTPUT', 'Gemini brief output must be a JSON object.');
+  }
+
+  const fields = {
+    name: baseline.name,
+    overview: pickValidatedField(parsed.overview, baseline.overview),
+    deliverables: pickValidatedField(parsed.deliverables, baseline.deliverables),
+    pages: pickValidatedField(parsed.pages, baseline.pages),
+    features: pickValidatedField(parsed.features, baseline.features),
+    content: pickValidatedField(parsed.content, baseline.content),
+    constraints: pickValidatedField(parsed.constraints, baseline.constraints),
+    deadline: pickValidatedField(parsed.deadline, baseline.deadline),
+    responsibilities: pickValidatedField(parsed.responsibilities, baseline.responsibilities),
+    milestones: pickValidatedField(parsed.milestones, baseline.milestones),
+    acceptance: pickValidatedField(parsed.acceptance, baseline.acceptance),
+    pending: pickValidatedField(parsed.pending, baseline.pending),
+    excluded: pickValidatedField(parsed.excluded, baseline.excluded),
+    openQuestions: pickValidatedField(parsed.openQuestions, baseline.openQuestions),
+  };
 
   return {
     fields,
-    source: config?.mockMode ? 'mock' : 'ai',
+    source: 'ai',
+    provider: config.provider,
+    model: config.model,
   };
 }
 
@@ -214,4 +264,3 @@ export function applyUpdatesService({ project, proposal, approved }, { config } 
     source: config?.mockMode ? 'mock' : 'ai',
   };
 }
-

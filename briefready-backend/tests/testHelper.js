@@ -9,7 +9,7 @@ import { runMigrations } from '../src/db/migrate.js';
 export async function createTestHarness({
   configOverrides = {},
   llmCall,
-  fetchFn,
+  clientFactory,
   skipDb = false,
 } = {}) {
   let pool = null;
@@ -22,15 +22,16 @@ export async function createTestHarness({
   const { app, db } = createApp({
     configOverrides: {
       NODE_ENV: 'test',
-      LLM_PROVIDER: 'openai',
-      LLM_API_KEY: 'test-only-stub-key',
+      LLM_PROVIDER: 'gemini',
+      GEMINI_MODEL: 'gemini-2.5-flash',
+      GEMINI_API_KEY: 'test-only-stub-key',
       MOCK_MODE: 'false',
       AUTH_RATE_LIMIT_MAX: '100',
       ...configOverrides,
     },
     pool,
     llmCall,
-    fetchFn,
+    clientFactory,
   });
 
   if (!skipDb) {
@@ -123,4 +124,3 @@ export async function registerAndLogin(client, user = {}) {
   });
   return { ...res, email };
 }
-

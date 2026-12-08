@@ -23,10 +23,10 @@ services:
       - key: AUTH_RATE_LIMIT_MAX
         value: "15"
       - key: LLM_PROVIDER
-        value: openai
-      - key: LLM_MODEL
-        value: gpt-4o-mini
-      - key: LLM_API_KEY
+        value: gemini
+      - key: GEMINI_MODEL
+        value: gemini-2.5-flash
+      - key: GEMINI_API_KEY
         sync: false
       - key: LLM_TIMEOUT_MS
         value: "35000"

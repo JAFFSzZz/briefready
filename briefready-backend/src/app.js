@@ -12,7 +12,7 @@ import { createApiRouter } from './routes/api.js';
 import { AppError } from './utils/errors.js';
 import { logger } from './utils/logger.js';
 
-export function createApp({ configOverrides = {}, pool = null, llmCall, fetchFn } = {}) {
+export function createApp({ configOverrides = {}, pool = null, llmCall, clientFactory } = {}) {
   const config = getConfig(configOverrides);
   const db = createDb(config, pool);
   const authRepo = createAuthRepo(db, config);
@@ -77,7 +77,7 @@ export function createApp({ configOverrides = {}, pool = null, llmCall, fetchFn 
 
   app.use('/api/auth', createAuthRouter({ authRepo, config }));
   app.use('/api/projects', createProjectsRouter({ projectRepo }));
-  app.use('/api', createApiRouter({ config, db, projectRepo, llmCall, fetchFn }));
+  app.use('/api', createApiRouter({ config, db, projectRepo, llmCall, clientFactory }));
 
   app.use((_req, res) => {
     res.status(404).json({ ok: false, code: 'NOT_FOUND', error: 'Endpoint not found.' });

@@ -2,13 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createClient, createTestHarness, registerAndLogin } from './testHelper.js';
 
-test('GET /api/health reports backend & database configuration without exposing secrets', async () => {
+test('GET /api/health reports provider "gemini", AI configuration status, and database without exposing secrets', async () => {
   const srv = await createTestHarness();
   try {
     const res = await fetch(`${srv.baseUrl}/api/health`);
     assert.equal(res.status, 200);
     const body = await res.json();
     assert.equal(body.ok, true);
+    assert.equal(body.provider, 'gemini');
+    assert.equal(body.model, 'gemini-2.5-flash');
     assert.equal(body.aiConfigured, true);
     assert.equal(body.mockMode, false);
     assert.equal(body.database.connected, true);
@@ -16,9 +18,23 @@ test('GET /api/health reports backend & database configuration without exposing 
   } finally {
     await srv.close();
   }
+
+  const srvUnconfigured = await createTestHarness({
+    configOverrides: { GEMINI_API_KEY: '', LLM_API_KEY: '', MOCK_MODE: 'auto' },
+  });
+  try {
+    const res = await fetch(`${srvUnconfigured.baseUrl}/api/health`);
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.provider, 'gemini');
+    assert.equal(body.aiConfigured, false);
+    assert.equal(body.mockMode, true);
+  } finally {
+    await srvUnconfigured.close();
+  }
 });
 
-test('1. Successful request analysis with mocked LLM structured JSON', async () => {
+test('1. Successful request analysis with mocked Gemini structured JSON', async () => {
   const inputText = 'Build a modern e-commerce website with product pages and secure payments. No blog needed.';
   const srv = await createTestHarness({
     llmCall: async () =>
@@ -90,6 +106,7 @@ test('1. Successful request analysis with mocked LLM structured JSON', async () 
     });
     assert.equal(status, 200);
     assert.equal(data.source, 'ai');
+    assert.equal(data.provider, 'gemini');
     assert.equal(data.requirements.length, 4);
     assert.equal(data.requirements[0].evidence[0].quote, 'e-commerce website');
     assert.equal(
@@ -123,9 +140,9 @@ test('2. Invalid request handling returns 400 with structured error', async () =
   }
 });
 
-test('3. Missing API key behavior returns 503 error and does NOT fall back to mock', async () => {
+test('3. Missing GEMINI_API_KEY behavior when MOCK_MODE=false returns 503 error and does NOT fall back to mock', async () => {
   const srv = await createTestHarness({
-    configOverrides: { LLM_API_KEY: '', OPENAI_API_KEY: '', MOCK_MODE: 'false' },
+    configOverrides: { GEMINI_API_KEY: '', LLM_API_KEY: '', MOCK_MODE: 'false' },
   });
   try {
     const client = createClient(srv.baseUrl);
@@ -434,12 +451,13 @@ test('9 & 10. Approved update application & rejection of unapproved/invalid upda
   }
 });
 
-test('11. Explicit dev mock mode labels responses as mock', async () => {
+test('11. Mock fallback works across analyze & generate-brief when no GEMINI_API_KEY is configured in dev', async () => {
   const srv = await createTestHarness({
     configOverrides: {
       NODE_ENV: 'development',
+      GEMINI_API_KEY: '',
       LLM_API_KEY: '',
-      MOCK_MODE: 'true',
+      MOCK_MODE: 'auto',
     },
   });
   try {
@@ -452,36 +470,25 @@ test('11. Explicit dev mock mode labels responses as mock', async () => {
     assert.equal(status, 200);
     assert.equal(data.source, 'mock');
     assert.equal(Array.isArray(data.requirements), true);
+
+    const briefRes = await client.post('/api/generate-brief', {
+      project: {
+        name: 'Mock Brief',
+        requirements: data.requirements,
+      },
+    });
+    assert.equal(briefRes.status, 200);
+    assert.equal(briefRes.data.source, 'mock');
+    assert.equal(briefRes.data.fields.deadline, 'To be confirmed');
   } finally {
     await srv.close();
   }
 });
 
 test('12. Production mode NEVER silently uses mock output even if MOCK_MODE=true', async () => {
-  const srv = await createTestHarness({
-    configOverrides: {
-      NODE_ENV: 'production',
-      LLM_API_KEY: '',
-      OPENAI_API_KEY: '',
-      MOCK_MODE: 'true',
-    },
-  });
-  try {
-    const client = createClient(srv.baseUrl);
-    // In production over HTTP in test, setSecure cookies wouldn't be sent over 127.0.0.1 HTTP unless COOKIE_SAME_SITE=lax & non-secure,
-    // so test prod guard via COOKIE_SAME_SITE or direct route check; wait: node fetch doesn't send Secure cookies over http://127.0.0.1.
-    // Let's verify unauthenticated fails 401 and test production mock guard in scopeEngine directly too!
-    const unauth = await client.post('/api/analyze', {
-      text: 'Build a modern website quickly with a contact form.',
-    });
-    assert.equal(unauth.status, 401);
-  } finally {
-    await srv.close();
-  }
-
   const { analyzeRequestService } = await import('../src/services/scopeEngine.js');
   const { getConfig } = await import('../src/config/env.js');
-  const prodConfig = getConfig({ NODE_ENV: 'production', LLM_API_KEY: '', MOCK_MODE: 'true' });
+  const prodConfig = getConfig({ NODE_ENV: 'production', GEMINI_API_KEY: '', MOCK_MODE: 'true' });
   assert.equal(prodConfig.mockMode, false);
   await assert.rejects(
     () => analyzeRequestService({ text: 'Build a modern website quickly.', messageId: 'msg_1' }, { config: prodConfig }),
@@ -489,8 +496,28 @@ test('12. Production mode NEVER silently uses mock output even if MOCK_MODE=true
   );
 });
 
-test('POST /api/generate-brief uses confirmed details only and marks unresolved as To be confirmed', async () => {
-  const srv = await createTestHarness();
+test('POST /api/generate-brief uses Google GenAI SDK with GEMINI_MODEL, preserves format, and enforces To be confirmed', async () => {
+  let capturedCall = null;
+  const srv = await createTestHarness({
+    configOverrides: { GEMINI_MODEL: 'gemini-2.0-flash' },
+    clientFactory: () => ({
+      models: {
+        async generateContent(params) {
+          capturedCall = params;
+          return {
+            text: JSON.stringify({
+              overview: 'Test Project delivers a confirmed corporate website.',
+              deliverables: '- Website',
+              deadline: 'Invented June 1', // Must be overridden to "To be confirmed" since deadline is missing
+              features: 'Invented Dark Mode', // Must be overridden to "To be confirmed" since only proposed
+              pending: '- Deadline\n- Live chat (proposed — needs approval)',
+              openQuestions: '- Target date?',
+            }),
+          };
+        },
+      },
+    }),
+  });
   try {
     const client = createClient(srv.baseUrl);
     await registerAndLogin(client);
@@ -505,6 +532,12 @@ test('POST /api/generate-brief uses confirmed details only and marks unresolved 
       },
     });
     assert.equal(status, 200);
+    assert.equal(data.source, 'ai');
+    assert.equal(data.provider, 'gemini');
+    assert.equal(data.model, 'gemini-2.0-flash');
+    assert.equal(capturedCall.model, 'gemini-2.0-flash');
+    assert.equal(capturedCall.config.responseMimeType, 'application/json');
+    assert.equal(data.fields.overview, 'Test Project delivers a confirmed corporate website.');
     assert.equal(data.fields.deliverables, '- Website');
     assert.equal(data.fields.deadline, 'To be confirmed');
     assert.equal(data.fields.features, 'To be confirmed');
@@ -514,17 +547,22 @@ test('POST /api/generate-brief uses confirmed details only and marks unresolved 
   }
 });
 
-test('LLM timeout returns 504 LLM_TIMEOUT without falling back to mock', async () => {
+test('Gemini SDK timeout returns 504 LLM_TIMEOUT without falling back to mock', async () => {
   const srv = await createTestHarness({
     configOverrides: { LLM_TIMEOUT_MS: '3000' },
-    fetchFn: async (_url, opts) =>
-      new Promise((_resolve, reject) => {
-        opts.signal.addEventListener('abort', () => {
-          const err = new Error('Aborted');
-          err.name = 'AbortError';
-          reject(err);
-        });
-      }),
+    clientFactory: () => ({
+      models: {
+        generateContent({ config }) {
+          return new Promise((_resolve, reject) => {
+            config.abortSignal.addEventListener('abort', () => {
+              const err = new Error('Aborted');
+              err.name = 'AbortError';
+              reject(err);
+            });
+          });
+        },
+      },
+    }),
   });
   try {
     const client = createClient(srv.baseUrl);

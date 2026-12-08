@@ -14,9 +14,9 @@ import {
 } from '../validation/schemas.js';
 import { requireAuth, requireCsrf } from '../middleware/auth.js';
 
-export function createApiRouter({ config, db, projectRepo, llmCall, fetchFn } = {}) {
+export function createApiRouter({ config, db, projectRepo, llmCall, clientFactory } = {}) {
   const router = Router();
-  const deps = { config, llmCall, fetchFn };
+  const deps = { config, llmCall, clientFactory };
 
   router.get('/health', async (_req, res) => {
     const database = db ? await db.checkHealth() : { configured: false, connected: false };
@@ -100,7 +100,7 @@ export function createApiRouter({ config, db, projectRepo, llmCall, fetchFn } = 
     try {
       const rawProject = validateProjectPayload(req.body);
       const { project, persisted } = await resolveAuthoritativeProject(req, rawProject);
-      const result = generateBriefService(project, deps);
+      const result = await generateBriefService(project, deps);
 
       if (persisted && projectRepo) {
         const updated = await projectRepo.updateMetadataForOwner(project.id, req.user.id, {
