@@ -599,6 +599,130 @@ test('Groq SDK timeout returns 504 LLM_TIMEOUT without falling back to mock', as
   }
 });
 
+test('Groq json_validate_failed retries boundedly (with json_object then prompt-only fallback) and never loops indefinitely', async () => {
+  const inputText = 'Build a portfolio website with 3 pages.';
+  const callsRecover = [];
+  const srvRecover = await createTestHarness({
+    clientFactory: () => ({
+      chat: {
+        completions: {
+          async create(params) {
+            callsRecover.push(params);
+            if (callsRecover.length <= 2) {
+              const err = new Error('400 {"error":{"message":"Failed to validate JSON. Please adjust your prompt.","code":"json_validate_failed"}}');
+              err.status = 400;
+              err.error = { code: 'json_validate_failed', message: 'Failed to validate JSON. Please adjust your prompt.' };
+              throw err;
+            }
+            return {
+              choices: [
+                {
+                  message: {
+                    content: JSON.stringify({
+                      requirements: [
+                        {
+                          id: 'R1',
+                          key: 'deliverable',
+                          name: 'Deliverable',
+                          value: 'portfolio website',
+                          status: 'confirmed',
+                          scope: 'included',
+                          category: 'Deliverables',
+                          priority: 'high',
+                          explanation: 'Explicitly requested.',
+                          question: null,
+                          evidence: [{ messageId: 'msg_1', quote: 'portfolio website', start: 8, end: 25 }],
+                        },
+                      ],
+                    }),
+                  },
+                },
+              ],
+            };
+          },
+        },
+      },
+    }),
+  });
+
+  try {
+    const client = createClient(srvRecover.baseUrl);
+    await registerAndLogin(client);
+    const { status, data } = await client.post('/api/analyze', {
+      text: inputText,
+      messageId: 'msg_1',
+    });
+    assert.equal(status, 200);
+    assert.equal(data.source, 'ai');
+    assert.equal(data.model, 'openai/gpt-oss-20b');
+    assert.equal(callsRecover.length, 3);
+    assert.equal(callsRecover[0].response_format?.type, 'json_object');
+    assert.equal(callsRecover[0].reasoning_effort, 'low');
+    assert.equal(callsRecover[1].response_format?.type, 'json_object');
+    assert.equal(callsRecover[1].messages.length > callsRecover[0].messages.length, true);
+    assert.equal(callsRecover[2].response_format, undefined);
+    assert.equal(data.requirements[0].value, 'portfolio website');
+  } finally {
+    await srvRecover.close();
+  }
+
+  let exhaustedAttempts = 0;
+  const srvExhaust = await createTestHarness({
+    clientFactory: () => ({
+      chat: {
+        completions: {
+          async create() {
+            exhaustedAttempts += 1;
+            const err = new Error('Failed to validate JSON. Please adjust your prompt.');
+            err.status = 400;
+            err.error = { code: 'json_validate_failed' };
+            throw err;
+          },
+        },
+      },
+    }),
+  });
+
+  try {
+    const client = createClient(srvExhaust.baseUrl);
+    await registerAndLogin(client);
+    const { status, data } = await client.post('/api/analyze', { text: inputText });
+    assert.equal(status, 502);
+    assert.equal(data.code, 'LLM_UPSTREAM_ERROR');
+    assert.equal(exhaustedAttempts, 3);
+  } finally {
+    await srvExhaust.close();
+  }
+
+  let nonJson400Attempts = 0;
+  const srvOther400 = await createTestHarness({
+    clientFactory: () => ({
+      chat: {
+        completions: {
+          async create() {
+            nonJson400Attempts += 1;
+            const err = new Error('Invalid parameter');
+            err.status = 400;
+            err.error = { code: 'invalid_request_error' };
+            throw err;
+          },
+        },
+      },
+    }),
+  });
+
+  try {
+    const client = createClient(srvOther400.baseUrl);
+    await registerAndLogin(client);
+    const { status, data } = await client.post('/api/analyze', { text: inputText });
+    assert.equal(status, 502);
+    assert.equal(data.code, 'LLM_UPSTREAM_ERROR');
+    assert.equal(nonJson400Attempts, 1);
+  } finally {
+    await srvOther400.close();
+  }
+});
+
 test('CORS rejects disallowed origin with 403', async () => {
   const srv = await createTestHarness({
     configOverrides: { CORS_ORIGIN: 'https://allowed.example.com' },
