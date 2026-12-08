@@ -21,33 +21,42 @@ export async function listMigrationFiles(dir = MIGRATIONS_DIR) {
 
 /**
  * Apply pending non-destructive forward migrations inside per-file transactions.
- * Supports `dryRun: true` so operators can inspect pending SQL before executing.
+ * Supports `dryRun: true` as a strictly read-only check that never creates tables or mutates data.
+ * Explicitly scopes tracking queries to `public.schema_migrations`.
  */
 export async function runMigrations(db, { dir = MIGRATIONS_DIR, dryRun = false } = {}) {
   const files = await listMigrationFiles(dir);
   const tblCheck = await db.query(
-    "SELECT 1 AS exists FROM information_schema.tables WHERE table_name = 'schema_migrations'"
+    "SELECT 1 AS exists FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'schema_migrations'"
   );
-  if (tblCheck.rows.length === 0) {
+  const hasTrackingTable = tblCheck.rows.length > 0;
+
+  if (dryRun) {
+    if (!hasTrackingTable) {
+      return { applied: [], pending: files, executed: [] };
+    }
+    const existing = await db.query('SELECT id FROM public.schema_migrations ORDER BY id ASC');
+    const appliedSet = new Set(existing.rows.map((r) => r.id));
+    const pending = files.filter((f) => !appliedSet.has(f));
+    return { applied: [...appliedSet], pending, executed: [] };
+  }
+
+  if (!hasTrackingTable) {
     await db.query(
-      'CREATE TABLE schema_migrations (id TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW())'
+      'CREATE TABLE public.schema_migrations (id TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW())'
     );
   }
 
-  const existing = await db.query('SELECT id FROM schema_migrations ORDER BY id ASC');
+  const existing = await db.query('SELECT id FROM public.schema_migrations ORDER BY id ASC');
   const appliedSet = new Set(existing.rows.map((r) => r.id));
   const pending = files.filter((f) => !appliedSet.has(f));
-
-  if (dryRun) {
-    return { applied: [...appliedSet], pending, executed: [] };
-  }
 
   const executed = [];
   for (const file of pending) {
     const sql = await fs.readFile(path.join(dir, file), 'utf8');
     await db.withTransaction(async (tx) => {
       await tx.query(sql);
-      await tx.query('INSERT INTO schema_migrations (id) VALUES ($1)', [file]);
+      await tx.query('INSERT INTO public.schema_migrations (id) VALUES ($1)', [file]);
     });
     executed.push(file);
   }
@@ -55,7 +64,7 @@ export async function runMigrations(db, { dir = MIGRATIONS_DIR, dryRun = false }
   return { applied: [...appliedSet, ...executed], pending: [], executed };
 }
 
-function describeDbTarget(connectionString) {
+export function describeDbTarget(connectionString) {
   try {
     const parsed = new URL(connectionString);
     return {
@@ -67,6 +76,24 @@ function describeDbTarget(connectionString) {
   }
 }
 
+export function evaluateMigrationGuard({ config, dryRun, confirmProd }) {
+  if (!config.hasDatabase) {
+    return { allowed: false, reason: 'Error: DATABASE_URL is not configured. Aborting migration.' };
+  }
+  const target = describeDbTarget(config.databaseUrl);
+  const isRemoteTarget =
+    /\.(?:render\.com|supabase\.(?:com|co))$/i.test(target.host) || target.host.startsWith('dpg-');
+
+  if ((config.isProd || isRemoteTarget) && !dryRun && !confirmProd) {
+    return {
+      allowed: false,
+      target,
+      reason: `Safety block: target host "${target.host}" (${config.nodeEnv}). Review pending migrations with --dry-run first, then pass --confirm-production to apply.`,
+    };
+  }
+  return { allowed: true, target };
+}
+
 // CLI execution: `node src/db/migrate.js [--dry-run] [--confirm-production]`
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
@@ -75,23 +102,13 @@ if (isMain) {
   const confirmProd = args.has('--confirm-production');
   const config = getConfig();
 
-  if (!config.hasDatabase) {
-    console.error('Error: DATABASE_URL is not configured. Aborting migration.');
+  const guard = evaluateMigrationGuard({ config, dryRun, confirmProd });
+  if (!guard.allowed) {
+    console.error(guard.reason);
     process.exit(1);
   }
 
-  const target = describeDbTarget(config.databaseUrl);
-  const isRemoteTarget =
-    /\.(?:render\.com|supabase\.(?:com|co))$/i.test(target.host) || target.host.startsWith('dpg-');
-
-  if ((config.isProd || isRemoteTarget) && !dryRun && !confirmProd) {
-    console.error(
-      `Safety block: target host "${target.host}" (${config.nodeEnv}). Review pending migrations with --dry-run first, then pass --confirm-production to apply.`
-    );
-    process.exit(1);
-  }
-
-  logger.info('migration_target', { host: target.host, database: target.database, dryRun });
+  logger.info('migration_target', { host: guard.target.host, database: guard.target.database, dryRun });
 
   const db = createDb(config);
   try {
