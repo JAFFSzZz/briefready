@@ -9,7 +9,7 @@ export default function Logo({ to = '/', compact = false }) {
       </span>
       {!compact && (
         <span className="text-[16px] tracking-tight text-ink">
-          Brief<span className="text-[#FF5266]">Ready</span>
+          BREIF<span className="text-[#FF5266]">LEY</span>
         </span>
       )}
     </Link>

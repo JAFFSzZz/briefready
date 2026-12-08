@@ -173,7 +173,7 @@ export default function ClientReplies() {
           </span>
         }
         title="Client Replies & Diff Review"
-        subtitle="Paste follow-up answers from the client. BriefReady proposes before-and-after updates and flags conflicts so nothing is silently overwritten."
+        subtitle="Paste follow-up answers from the client. BREIFLEY proposes before-and-after updates and flags conflicts so nothing is silently overwritten."
         actions={
           <Link to="/app/briefs" className="btn-secondary btn-sm !py-2">
             <FileText className="h-3.5 w-3.5 text-[#FF5266]" />

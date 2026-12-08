@@ -335,7 +335,7 @@ export default function AppLayout() {
 
             <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-xs">
               <Link to="/app" className="hidden font-medium text-muted transition hover:text-ink sm:inline">
-                BriefReady
+                BREIFLEY
               </Link>
               <ChevronRight className="hidden h-3.5 w-3.5 text-muted/60 sm:inline" />
               <span className="font-semibold text-ink">{currentSection}</span>
@@ -468,7 +468,7 @@ export default function AppLayout() {
         <footer className="no-print relative z-10 border-t border-edge bg-surface/60 px-4 py-3 text-xs text-muted sm:px-6 lg:px-8">
           <div className="mx-auto flex max-w-[1400px] flex-col items-center justify-between gap-2 sm:flex-row">
             <p>
-              <strong className="font-semibold text-ink">BriefReady</strong> — Make vague ideas. Buildable.
+              <strong className="font-semibold text-ink">BREIFLEY</strong> — Make vague ideas. Buildable.
             </p>
             <div className="flex flex-wrap items-center gap-3 text-[11px]">
               <span className="inline-flex items-center gap-1.5 rounded-full border border-edge bg-panel px-2.5 py-0.5 text-[11px] text-muted">

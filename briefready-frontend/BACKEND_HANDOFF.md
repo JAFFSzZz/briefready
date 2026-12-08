@@ -1,4 +1,4 @@
-# BriefReady Frontend — Backend Integration & Handoff Guide
+# BREIFLEY Frontend — Backend Integration & Handoff Guide
 
 ## 1. Quick Start
 

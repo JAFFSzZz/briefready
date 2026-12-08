@@ -15,7 +15,7 @@ import { computeReadiness, projectStats } from '../../utils/project';
 import { cx } from '../../utils/helpers';
 
 /**
- * Responsive 7-stage BriefReady workflow pipeline & Evidence Verification inspector.
+ * Responsive 7-stage BREIFLEY workflow pipeline & Evidence Verification inspector.
  * - Large desktop & laptop (1366px): 7-column CSS grid (minmax(0, 1fr)), wrapped labels, no clipping
  * - Tablet (sm..lg): Two connected rows (4 + 3)
  * - Mobile (<sm): Vertical step-by-step timeline
@@ -352,7 +352,7 @@ export default function ScopeWorkflowDiagram({
 
   return (
     <section
-      aria-label="BriefReady seven-stage execution workflow"
+      aria-label="BREIFLEY seven-stage execution workflow"
       className="overflow-hidden rounded-2xl border border-edge bg-surface/90"
     >
       {/* Top Workflow Bar — crisp Geist sentence-case */}

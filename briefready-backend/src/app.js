@@ -65,7 +65,7 @@ export function createApp({ configOverrides = {}, pool = null, llmCall, clientFa
     const database = await db.checkHealth();
     res.json({
       ok: true,
-      service: 'briefready-backend',
+      service: 'breifley-backend',
       environment: config.nodeEnv,
       aiConfigured: config.hasApiKey,
       mockMode: config.mockMode,

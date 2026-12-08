@@ -1,4 +1,4 @@
-# BriefReady — frontend prototype
+# BREIFLEY — Frontend
 
 React + Vite + Tailwind CSS (v3) + React Router + Lucide. State is saved in `localStorage`.
 

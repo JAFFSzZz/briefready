@@ -31,7 +31,7 @@ function NotFound() {
     <div className="grid min-h-screen place-items-center bg-canvas p-6 text-center text-ink">
       <div className="card max-w-md p-8">
         <p className="text-5xl font-bold tracking-tight text-[#F21D36]">404</p>
-        <p className="mt-2 text-sm text-muted">That page does not exist in BriefReady.</p>
+        <p className="mt-2 text-sm text-muted">That page does not exist in BREIFLEY.</p>
         <div className="mt-6 flex justify-center gap-2">
           <Link to="/app" className="btn-primary">
             Open Workspace

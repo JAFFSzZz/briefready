@@ -194,7 +194,7 @@ export default function Dashboard() {
   async function runAnalysis(customText = draftText, customCategory = category, customName = null) {
     const raw = customText.trim();
     if (!raw) {
-      setError('Paste a client request first so BriefReady can analyze it.');
+      setError('Paste a client request first so BREIFLEY can analyze it.');
       return;
     }
     setError('');
@@ -265,7 +265,7 @@ export default function Dashboard() {
         <div className="depth-surface grid items-center gap-6 rounded-2xl border border-edge p-6 lg:grid-cols-12">
           <div className="lg:col-span-8">
             <h1 className="text-2xl font-semibold tracking-[-0.025em] text-ink sm:text-3xl">
-              Welcome{settings.displayName ? `, ${settings.displayName}` : ' to BriefReady'}
+              Welcome{settings.displayName ? `, ${settings.displayName}` : ' to BREIFLEY'}
             </h1>
             <p className="mt-1.5 text-sm text-muted">
               Turn informal client messages into quote-verified scopes and buildable briefs.

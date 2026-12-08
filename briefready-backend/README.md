@@ -1,13 +1,13 @@
-# BriefReady Backend
+# BREIFLEY Backend
 
-Express API, Argon2id + HTTP-only cookie authentication, PostgreSQL persistence, structured LLM orchestration, ScopeGuard validation, and client reply diff engine for BriefReady.
+Express API, Argon2id + HTTP-only cookie / Bearer token authentication, PostgreSQL persistence, Google Gemini LLM orchestration, ScopeGuard validation, and client reply diff engine for BREIFLEY.
 
 ## Local Development
 
 ```bash
 npm install
 cp .env.example .env
-# Edit .env with DATABASE_URL and your LLM_API_KEY (or MOCK_MODE=true for offline dev)
+# Edit .env with DATABASE_URL and your GEMINI_API_KEY (or MOCK_MODE=true for offline dev)
 npm run migrate:dry-run
 npm run migrate
 npm run dev

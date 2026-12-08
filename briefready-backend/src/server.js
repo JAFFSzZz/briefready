@@ -8,7 +8,7 @@ if (config.rawMockRequested && config.isProd) {
 }
 
 app.listen(config.port, '0.0.0.0', () => {
-  logger.info('BriefReady backend listening', {
+  logger.info('BREIFLEY backend listening', {
     port: config.port,
     environment: config.nodeEnv,
     provider: config.provider,

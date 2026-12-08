@@ -49,7 +49,7 @@ export default function HistoryPage() {
           </span>
         }
         title="Analysis history"
-        subtitle="All project scope analyses saved in your authenticated BriefReady account. Search, filter, or jump straight back into any workspace."
+        subtitle="All project scope analyses saved in your authenticated BREIFLEY account. Search, filter, or jump straight back into any workspace."
         actions={
           <Link to="/app/new" className="btn-primary btn-sm !py-2">
             <Plus className="h-3.5 w-3.5" />

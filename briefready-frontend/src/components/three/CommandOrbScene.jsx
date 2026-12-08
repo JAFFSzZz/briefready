@@ -114,7 +114,7 @@ export default function CommandOrbScene({
       >
         <img
           src="/assets/sentinel-dashboard.jpg"
-          alt="BriefReady 3D Scope Sentinel optical lens"
+          alt="BREIFLEY 3D Scope Sentinel optical lens"
           draggable={false}
           style={{
             transform: `perspective(800px) rotateX(${tilt.rx.toFixed(2)}deg) rotateY(${tilt.ry.toFixed(2)}deg) rotateZ(${tilt.rz.toFixed(2)}deg) scale(${

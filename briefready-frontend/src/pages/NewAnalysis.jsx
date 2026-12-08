@@ -162,7 +162,7 @@ export default function NewAnalysis() {
           </span>
         }
         title="Analyze a client request"
-        subtitle="Paste the client’s raw email or chat message. BriefReady preserves every sentence verbatim, isolates confirmed scope, flags subjective wording, and audits missing decisions."
+        subtitle="Paste the client’s raw email or chat message. BREIFLEY preserves every sentence verbatim, isolates confirmed scope, flags subjective wording, and audits missing decisions."
       />
 
       <div className="grid items-start gap-6 lg:grid-cols-12">

@@ -680,7 +680,7 @@ function StageFallback() {
     <div className="relative flex h-full w-full items-center justify-center overflow-hidden">
       <img
         src="/assets/briefready-robot-hero.jpg"
-        alt="BriefReady Scope Sentinel"
+        alt="BREIFLEY Scope Sentinel"
         className="h-full max-h-[420px] w-full object-contain opacity-90"
         style={{
           maskImage: 'radial-gradient(circle at 50% 48%, black 46%, transparent 82%)',

@@ -67,7 +67,7 @@ const STORY_SCENES = [
     dot: 'bg-white',
     icon: MessageSquareText,
     heading: 'The original client message enters untouched.',
-    body: 'Paste raw emails, chat threads, or call notes. BriefReady preserves every sentence verbatim as an immutable source document and optionally redacts emails or phone numbers before analysis.',
+    body: 'Paste raw emails, chat threads, or call notes. BREIFLEY preserves every sentence verbatim as an immutable source document and optionally redacts emails or phone numbers before analysis.',
     evidence: 'msg_1 · “Build a modern e-commerce website quickly.. We already have a logo.”',
   },
   {
@@ -327,7 +327,7 @@ export default function Landing() {
             </h1>
 
             <p className="mt-5 max-w-lg text-[15.5px] leading-relaxed text-muted sm:text-[16.5px]">
-              Scroll to watch BriefReady turn an informal client request into quote-verified facts, flagged assumptions, ScopeGuard boundaries, and a buildable project brief.
+              Scroll to watch BREIFLEY turn an informal client request into quote-verified facts, flagged assumptions, ScopeGuard boundaries, and a buildable project brief.
             </p>
 
             <div className="mt-7 flex flex-wrap items-center gap-3">
@@ -582,7 +582,7 @@ export default function Landing() {
                 'radial-gradient(ellipse 60% 55% at 50% 0%, rgba(242,29,54,0.14), transparent 72%)',
             }}
           >
-            <p className="text-xs font-semibold text-[#FF6678]">BriefReady Workspace</p>
+            <p className="text-xs font-semibold text-[#FF6678]">BREIFLEY Workspace</p>
             <h2 className="mt-3 text-3xl font-bold tracking-[-0.035em] text-ink sm:text-5xl">
               Know what is agreed{' '}
               <span className="bg-gradient-to-r from-[#FF6678] to-[#F21D36] bg-clip-text text-transparent">
@@ -608,7 +608,7 @@ export default function Landing() {
         <footer className="border-t border-edge bg-canvas">
           <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-7 text-xs text-muted sm:px-6">
             <Logo compact />
-            <p>BriefReady · Team Git Together · CodeAstra India 2026</p>
+            <p>BREIFLEY · Team Git Together · CodeAstra India 2026</p>
             <div className="flex items-center gap-5">
               <Link to="/app" className="transition hover:text-ink">Workspace</Link>
               <Link to="/app/new" className="transition hover:text-ink">New Analysis</Link>

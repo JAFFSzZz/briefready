@@ -1,9 +1,9 @@
 {
-  "name": "briefready-backend",
+  "name": "breifley-backend",
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Express backend and structured LLM orchestration for BriefReady",
+  "description": "Express backend and structured LLM orchestration for BREIFLEY",
   "main": "src/server.js",
   "scripts": {
     "start": "node src/server.js",

@@ -17,7 +17,7 @@ export default class AppErrorBoundary extends React.Component {
 
   componentDidCatch(error, info) {
     if (typeof console !== 'undefined' && console.error) {
-      console.error('[BriefReady ErrorBoundary]', error, info);
+      console.error('[BREIFLEY ErrorBoundary]', error, info);
     }
   }
 

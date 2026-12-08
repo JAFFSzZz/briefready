@@ -22,7 +22,7 @@ export function createApiRouter({ config, db, projectRepo, llmCall, clientFactor
     const database = db ? await db.checkHealth() : { configured: false, connected: false };
     res.json({
       ok: true,
-      service: 'briefready-backend',
+      service: 'breifley-backend',
       environment: config.nodeEnv,
       provider: config.provider,
       model: config.model,

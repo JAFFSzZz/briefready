@@ -156,7 +156,7 @@ export default function CommandPalette({ open, onClose }) {
             {
               id: 'auth-login',
               group: 'Account',
-              label: 'Sign in to BriefReady',
+              label: 'Sign in to BREIFLEY',
               hint: 'Open cinematic login studio',
               icon: LogIn,
               run: () => navigate('/login'),
@@ -326,7 +326,7 @@ export default function CommandPalette({ open, onClose }) {
                 <CornerDownLeft className="h-3 w-3 text-[#FF6678]" />
                 Enter to open · ↑↓ to navigate
               </span>
-              <span className="font-mono text-[10px]">BriefReady Command</span>
+              <span className="font-mono text-[10px]">BREIFLEY Command</span>
             </div>
           </motion.div>
         </div>

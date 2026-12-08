@@ -1068,7 +1068,7 @@ export default function Workspace3DStage({
         <div className="relative flex h-full w-full flex-col items-center justify-center p-6 text-center">
           <img
             src="/assets/sentinel-dashboard.jpg"
-            alt="BriefReady 3D Spatial Stage"
+            alt="BREIFLEY 3D Spatial Stage"
             className="h-36 w-56 object-contain opacity-90"
             style={{
               maskImage: 'radial-gradient(ellipse 84% 80% at 50% 50%, black 52%, transparent 96%)',

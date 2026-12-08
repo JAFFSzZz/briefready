@@ -97,7 +97,7 @@ export default function AuthPage({ initialMode = 'login' }) {
 
       setAuthState('success');
       toast(
-        mode === 'register' ? `Welcome to BriefReady, ${signedUser.name}` : `Welcome back, ${signedUser.name}`,
+        mode === 'register' ? `Welcome to BREIFLEY, ${signedUser.name}` : `Welcome back, ${signedUser.name}`,
         {
           description: 'Authenticated session active.',
           tone: 'success',
@@ -170,7 +170,7 @@ export default function AuthPage({ initialMode = 'login' }) {
             background: 'linear-gradient(to top, rgba(7,7,9,0.96) 28%, rgba(7,7,9,0.65) 68%, transparent 100%)',
           }}
         >
-          <p className="text-xs font-semibold text-[#FF6678]">BriefReady Workspace</p>
+          <p className="text-xs font-semibold text-[#FF6678]">BREIFLEY Workspace</p>
           <h2 className="mt-2 max-w-md text-3xl font-bold leading-tight tracking-[-0.03em] text-ink">
             {mode === 'login' ? (
               <>
@@ -278,12 +278,12 @@ export default function AuthPage({ initialMode = 'login' }) {
               >
                 <div className="mb-5">
                   <h1 className="text-xl font-semibold tracking-[-0.025em] text-ink sm:text-2xl">
-                    {mode === 'login' ? 'Sign in to BriefReady' : 'Create your workspace profile'}
+                    {mode === 'login' ? 'Sign in to BREIFLEY' : 'Create your workspace profile'}
                   </h1>
                   <p className="mt-1 text-xs leading-relaxed text-muted">
                     {mode === 'login'
                       ? 'Access your saved scope analyses, ScopeGuard clauses, and project briefs.'
-                      : 'Personalize your local BriefReady workspace with your name and studio role.'}
+                      : 'Personalize your local BREIFLEY workspace with your name and studio role.'}
                   </p>
                 </div>
 
@@ -507,7 +507,7 @@ export default function AuthPage({ initialMode = 'login' }) {
                 </div>
 
                 <Link to="/" className="btn-secondary w-full !py-2.5 text-xs font-medium">
-                  Back to BriefReady overview
+                  Back to BREIFLEY overview
                 </Link>
               </motion.div>
             </AnimatePresence>
@@ -520,7 +520,7 @@ export default function AuthPage({ initialMode = 'login' }) {
 
         {/* Bottom Footer */}
         <footer className="relative z-10 flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted">
-          <span>BriefReady · Privacy-first scope intelligence</span>
+          <span>BREIFLEY · Privacy-first scope intelligence</span>
           <span>© 2026 Team Git Together</span>
         </footer>
       </main>

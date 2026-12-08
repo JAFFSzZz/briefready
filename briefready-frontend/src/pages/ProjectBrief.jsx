@@ -148,7 +148,7 @@ function BriefEditor({ project }) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${(draft.name || 'briefready-project').toLowerCase().replace(/[^a-z0-9]+/g, '-')}-brief.md`;
+    a.download = `${(draft.name || 'breifley-project').toLowerCase().replace(/[^a-z0-9]+/g, '-')}-brief.md`;
     a.click();
     URL.revokeObjectURL(url);
     toast('Downloaded Markdown brief (.md)', { tone: 'success' });

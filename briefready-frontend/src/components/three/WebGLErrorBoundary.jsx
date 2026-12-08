@@ -18,7 +18,7 @@ export default class WebGLErrorBoundary extends React.Component {
 
   componentDidCatch(error, info) {
     if (typeof console !== 'undefined' && console.error) {
-      console.error('[BriefReady 3D] WebGL scene error:', error, info);
+      console.error('[BREIFLEY 3D] WebGL scene error:', error, info);
     }
   }
 

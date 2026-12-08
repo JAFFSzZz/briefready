@@ -55,7 +55,7 @@ export default function SettingsPage() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'briefready-workspace-backup.json';
+    a.download = 'breifley-workspace-backup.json';
     a.click();
     URL.revokeObjectURL(url);
     toast('Exported workspace backup (.json)', { tone: 'success' });
@@ -152,7 +152,7 @@ export default function SettingsPage() {
               Appearance
             </h2>
             <p className="mt-1 text-xs text-muted">
-              Obsidian Dark with crimson accents is the signature BriefReady workspace theme.
+              Obsidian Dark with crimson accents is the signature BREIFLEY workspace theme.
             </p>
             <div className="mt-4 grid gap-3 sm:grid-cols-2">
               <button
