@@ -6,33 +6,57 @@ export const CSRF_COOKIE = 'br_csrf';
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
-function cookieOptions(config, { httpOnly = true, maxAge } = {}) {
-  const sameSite = config.cookieSameSite || (config.isProd ? 'none' : 'lax');
-  const secure = config.isProd || sameSite === 'none';
+function isHttpsRequest(req) {
+  if (!req) return false;
+  if (req.secure) return true;
+  const proto = String(req.headers?.['x-forwarded-proto'] || '')
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
+  return proto === 'https';
+}
+
+function cookieOptions(config, { httpOnly = true, maxAge, req = null } = {}) {
+  const isHttps = config.isProd || isHttpsRequest(req);
+  const sameSite = config.cookieSameSite || (isHttps ? 'none' : 'lax');
+  const secure = isHttps || sameSite === 'none';
   return {
     httpOnly,
     secure,
     sameSite,
     path: '/',
+    ...(sameSite === 'none' && secure ? { partitioned: true } : {}),
     ...(maxAge !== undefined ? { maxAge } : {}),
   };
 }
 
-export function setSessionCookies(res, config, { rawToken, csrfToken, expiresAt }) {
-  const maxAge = Math.max(1000, new Date(expiresAt).getTime() - Date.now());
-  res.cookie(SESSION_COOKIE, rawToken, cookieOptions(config, { httpOnly: true, maxAge }));
-  res.cookie(CSRF_COOKIE, csrfToken, cookieOptions(config, { httpOnly: false, maxAge }));
+export function extractSessionToken(req) {
+  const cookieToken = req.cookies?.[SESSION_COOKIE];
+  if (cookieToken && typeof cookieToken === 'string') return cookieToken;
+
+  const authHeader = String(req.headers?.authorization || '').trim();
+  if (/^Bearer\s+/i.test(authHeader)) {
+    const bearer = authHeader.replace(/^Bearer\s+/i, '').trim();
+    if (bearer) return bearer;
+  }
+  return '';
 }
 
-export function clearSessionCookies(res, config) {
-  res.clearCookie(SESSION_COOKIE, cookieOptions(config, { httpOnly: true }));
-  res.clearCookie(CSRF_COOKIE, cookieOptions(config, { httpOnly: false }));
+export function setSessionCookies(res, config, { rawToken, csrfToken, expiresAt }, req = null) {
+  const maxAge = Math.max(1000, new Date(expiresAt).getTime() - Date.now());
+  res.cookie(SESSION_COOKIE, rawToken, cookieOptions(config, { httpOnly: true, maxAge, req }));
+  res.cookie(CSRF_COOKIE, csrfToken, cookieOptions(config, { httpOnly: false, maxAge, req }));
+}
+
+export function clearSessionCookies(res, config, req = null) {
+  res.clearCookie(SESSION_COOKIE, cookieOptions(config, { httpOnly: true, req }));
+  res.clearCookie(CSRF_COOKIE, cookieOptions(config, { httpOnly: false, req }));
 }
 
 export function attachSession(authRepo) {
   return async (req, _res, next) => {
     try {
-      const token = req.cookies?.[SESSION_COOKIE];
+      const token = extractSessionToken(req);
       if (!token) {
         req.user = null;
         req.session = null;
@@ -69,4 +93,3 @@ export function requireCsrf(req, _res, next) {
   }
   return next();
 }
-

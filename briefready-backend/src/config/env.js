@@ -56,7 +56,7 @@ export function getConfig(overrides = {}) {
     ? cookieSameSiteRaw
     : isProd
       ? 'none'
-      : 'lax';
+      : '';
 
   const authRateLimitMax = Math.max(3, Number(env.AUTH_RATE_LIMIT_MAX) || 15);
   const authRateLimitWindowMs = Math.max(1000, Number(env.AUTH_RATE_LIMIT_WINDOW_MS) || 15 * 60 * 1000);

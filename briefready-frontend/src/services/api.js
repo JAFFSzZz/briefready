@@ -1,8 +1,10 @@
 /**
  * API service layer — the ONLY place the UI talks to the Express backend.
  *
- * Uses HTTP-only session cookies (`credentials: 'include'`) and an in-memory
- * CSRF token (`X-CSRF-Token`) for all state-changing requests.
+ * Uses HTTP-only session cookies (`credentials: 'include'`) plus an in-memory
+ * opaque session Bearer token (`Authorization: Bearer ...`) for cross-origin
+ * deployments where browsers restrict third-party cookies, paired with an
+ * in-memory CSRF token (`X-CSRF-Token`) on all state-changing requests.
  */
 import { load } from '../utils/storage';
 import { delay } from '../utils/helpers';
@@ -13,11 +15,16 @@ const TIMEOUT_MS = 45000;
 const VALID_STATUSES = new Set(['confirmed', 'unclear', 'missing', 'proposed', 'deferred', 'conflict']);
 const VALID_PROPOSAL_TYPES = new Set(['Resolve', 'Modify', 'Add', 'Defer', 'Exclude', 'Conflict']);
 
-// Kept strictly in JS memory (never localStorage) for CSRF double-submit protection
+// Kept strictly in JS memory (never localStorage) for cross-origin session & CSRF protection
 let csrfTokenMemory = '';
+let sessionTokenMemory = '';
 
 export function setCsrfToken(token) {
   csrfTokenMemory = typeof token === 'string' ? token : '';
+}
+
+export function setSessionToken(token) {
+  sessionTokenMemory = typeof token === 'string' ? token : '';
 }
 
 function config() {
@@ -43,6 +50,9 @@ async function request(method, path, body = undefined, timeoutMs = TIMEOUT_MS) {
   const timer = setTimeout(() => ctl.abort(), timeoutMs);
   const headers = {};
   if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (sessionTokenMemory) {
+    headers.Authorization = `Bearer ${sessionTokenMemory}`;
+  }
   if (csrfTokenMemory && ['POST', 'PATCH', 'PUT', 'DELETE'].includes(method)) {
     headers['X-CSRF-Token'] = csrfTokenMemory;
   }
@@ -64,6 +74,10 @@ async function request(method, path, body = undefined, timeoutMs = TIMEOUT_MS) {
     }
 
     if (!res.ok) {
+      if (res.status === 401) {
+        setSessionToken('');
+        setCsrfToken('');
+      }
       const msg = parsed?.error || parsed?.message || `Backend responded with HTTP ${res.status}`;
       throw new BackendHttpError(msg, res.status, parsed?.code || 'HTTP_ERROR');
     }
@@ -72,6 +86,9 @@ async function request(method, path, body = undefined, timeoutMs = TIMEOUT_MS) {
     }
     if (typeof parsed.csrfToken === 'string') {
       setCsrfToken(parsed.csrfToken);
+    }
+    if (typeof parsed.sessionToken === 'string') {
+      setSessionToken(parsed.sessionToken);
     }
     return parsed;
   } catch (err) {
@@ -146,6 +163,7 @@ export async function logoutRequest() {
   try {
     return await request('POST', '/auth/logout', {});
   } finally {
+    setSessionToken('');
     setCsrfToken('');
   }
 }

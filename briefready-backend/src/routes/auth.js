@@ -2,8 +2,8 @@ import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { AppError } from '../utils/errors.js';
 import {
-  SESSION_COOKIE,
   clearSessionCookies,
+  extractSessionToken,
   requireCsrf,
   setSessionCookies,
 } from '../middleware/auth.js';
@@ -75,8 +75,8 @@ export function createAuthRouter({ authRepo, config }) {
       const input = validateRegisterInput(req.body);
       const user = await authRepo.createUser(input);
       const session = await authRepo.createSession(user.id);
-      setSessionCookies(res, config, session);
-      res.status(201).json({ user, csrfToken: session.csrfToken });
+      setSessionCookies(res, config, session, req);
+      res.status(201).json({ user, csrfToken: session.csrfToken, sessionToken: session.rawToken });
     } catch (err) {
       next(err);
     }
@@ -87,8 +87,8 @@ export function createAuthRouter({ authRepo, config }) {
       const input = validateLoginInput(req.body);
       const user = await authRepo.authenticateUser(input);
       const session = await authRepo.createSession(user.id);
-      setSessionCookies(res, config, session);
-      res.json({ user, csrfToken: session.csrfToken });
+      setSessionCookies(res, config, session, req);
+      res.json({ user, csrfToken: session.csrfToken, sessionToken: session.rawToken });
     } catch (err) {
       next(err);
     }
@@ -96,11 +96,11 @@ export function createAuthRouter({ authRepo, config }) {
 
   router.post('/logout', requireCsrf, async (req, res, next) => {
     try {
-      const token = req.cookies?.[SESSION_COOKIE];
+      const token = extractSessionToken(req);
       if (token) {
         await authRepo.deleteSession(token);
       }
-      clearSessionCookies(res, config);
+      clearSessionCookies(res, config, req);
       res.json({ ok: true });
     } catch (err) {
       next(err);

@@ -26,6 +26,7 @@ export async function createTestHarness({
       GEMINI_MODEL: 'gemini-2.5-flash',
       GEMINI_API_KEY: 'test-only-stub-key',
       MOCK_MODE: 'false',
+      COOKIE_SAME_SITE: '',
       AUTH_RATE_LIMIT_MAX: '100',
       ...configOverrides,
     },

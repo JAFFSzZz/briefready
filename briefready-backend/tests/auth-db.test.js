@@ -352,3 +352,111 @@ test('Config: DATABASE_SSL=auto handles Render internal, Render external, and Su
   });
   assert.equal(supabasePoolerCfg.databaseSsl, true);
 });
+
+test('Cross-origin auth: HTTPS cookies include SameSite=None; Secure; Partitioned and Bearer+CSRF works without Cookie', async () => {
+  const srv = await createTestHarness({
+    llmCall: MOCK_ANALYSIS_LLM,
+  });
+  try {
+    // 1. Register over proxied HTTPS (X-Forwarded-Proto: https) and verify Set-Cookie attributes
+    const regRes = await fetch(`${srv.baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Forwarded-Proto': 'https',
+      },
+      body: JSON.stringify({
+        name: 'Cross Origin User',
+        email: 'crossorigin@example.com',
+        password: 'StrongPassword123!',
+      }),
+    });
+    assert.equal(regRes.status, 201);
+    const setCookies = regRes.headers.getSetCookie ? regRes.headers.getSetCookie() : [];
+    const sessionCookieHeader = setCookies.find((c) => c.startsWith('br_session='));
+    assert.ok(sessionCookieHeader, 'br_session cookie should be set');
+    assert.match(sessionCookieHeader, /HttpOnly/i);
+    assert.match(sessionCookieHeader, /Secure/i);
+    assert.match(sessionCookieHeader, /SameSite=None/i);
+    assert.match(sessionCookieHeader, /Partitioned/i);
+
+    const regData = await regRes.json();
+    assert.ok(regData.sessionToken, 'sessionToken should be returned for cross-origin Bearer fallback');
+    assert.ok(regData.csrfToken, 'csrfToken should be returned');
+
+    // 2. Unauthenticated POST /api/analyze with ONLY x-csrf-token (no Cookie or Authorization) must return 401
+    const noCredsRes = await fetch(`${srv.baseUrl}/api/analyze`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRF-Token': regData.csrfToken,
+      },
+      body: JSON.stringify({ text: 'Need a modern website for our studio.' }),
+    });
+    assert.equal(noCredsRes.status, 401);
+
+    // 3. Bearer token WITHOUT X-CSRF-Token must still be blocked by CSRF protection (403)
+    const missingCsrfRes = await fetch(`${srv.baseUrl}/api/analyze`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${regData.sessionToken}`,
+      },
+      body: JSON.stringify({ text: 'Need a modern website for our studio.' }),
+    });
+    assert.equal(missingCsrfRes.status, 403);
+    const missingCsrfBody = await missingCsrfRes.json();
+    assert.equal(missingCsrfBody.code, 'CSRF_INVALID');
+
+    // 4. Bearer token + X-CSRF-Token WITHOUT Cookie succeeds on POST /api/analyze and GET /api/projects
+    const analyzeRes = await fetch(`${srv.baseUrl}/api/analyze`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${regData.sessionToken}`,
+        'X-CSRF-Token': regData.csrfToken,
+      },
+      body: JSON.stringify({
+        text: 'Need a website for our studio.',
+        name: 'Cross Origin Project',
+        persist: true,
+      }),
+    });
+    assert.equal(analyzeRes.status, 201);
+    const analyzeData = await analyzeRes.json();
+    assert.equal(analyzeData.source, 'ai');
+    assert.equal(analyzeData.project.name, 'Cross Origin Project');
+
+    const projRes = await fetch(`${srv.baseUrl}/api/projects`, {
+      headers: { Authorization: `Bearer ${regData.sessionToken}` },
+    });
+    assert.equal(projRes.status, 200);
+    const projData = await projRes.json();
+    assert.equal(projData.projects.length, 1);
+
+    // 5. Logout via Bearer + CSRF revokes session in DB so subsequent requests return 401
+    const logoutRes = await fetch(`${srv.baseUrl}/api/auth/logout`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${regData.sessionToken}`,
+        'X-CSRF-Token': regData.csrfToken,
+      },
+      body: '{}',
+    });
+    assert.equal(logoutRes.status, 200);
+
+    const afterLogout = await fetch(`${srv.baseUrl}/api/analyze`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${regData.sessionToken}`,
+        'X-CSRF-Token': regData.csrfToken,
+      },
+      body: JSON.stringify({ text: 'Need a website for our studio.' }),
+    });
+    assert.equal(afterLogout.status, 401);
+  } finally {
+    await srv.close();
+  }
+});
