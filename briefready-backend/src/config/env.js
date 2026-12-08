@@ -3,7 +3,7 @@ import dotenv from 'dotenv';
 dotenv.config();
 
 const PLACEHOLDER_RE = /^(your_|replace_|changeme|placeholder|example|xxx|<)/i;
-const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
+const DEFAULT_GROQ_MODEL = 'openai/gpt-oss-20b';
 
 function cleanSecret(val) {
   const s = String(val || '').trim();
@@ -13,7 +13,7 @@ function cleanSecret(val) {
 
 /**
  * Resolve runtime configuration from environment variables (or test overrides).
- * Uses Google Gemini via `process.env.GEMINI_API_KEY` and `process.env.GEMINI_MODEL`.
+ * Uses Groq via `process.env.GROQ_API_KEY` and `process.env.GROQ_MODEL`.
  * Never logs or returns secret values in public diagnostics.
  */
 export function getConfig(overrides = {}) {
@@ -21,14 +21,14 @@ export function getConfig(overrides = {}) {
   const nodeEnv = (env.NODE_ENV || 'development').trim().toLowerCase();
   const isProd = nodeEnv === 'production';
 
-  const provider = (env.LLM_PROVIDER || 'gemini').trim().toLowerCase();
-  const apiKey = cleanSecret(env.GEMINI_API_KEY) || cleanSecret(env.LLM_API_KEY);
+  const provider = (env.LLM_PROVIDER || 'groq').trim().toLowerCase();
+  const apiKey = cleanSecret(env.GROQ_API_KEY);
   const hasApiKey = Boolean(apiKey);
-  const model = (env.GEMINI_MODEL || env.LLM_MODEL || DEFAULT_GEMINI_MODEL).trim();
+  const model = (env.GROQ_MODEL || DEFAULT_GROQ_MODEL).trim();
   const timeoutMs = Math.max(3000, Number(env.LLM_TIMEOUT_MS) || 35000);
   const port = Number(env.PORT) || 5000;
 
-  // Mock mode fallback when no Gemini key is configured in non-production, unless MOCK_MODE=false.
+  // Mock mode fallback when no Groq key is configured in non-production, unless MOCK_MODE=false.
   // Production never silently replaces real AI with mock output.
   const rawMockStr = String(env.MOCK_MODE ?? 'auto').trim().toLowerCase();
   const rawMockRequested = rawMockStr === 'true';

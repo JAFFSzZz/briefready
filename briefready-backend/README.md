@@ -1,13 +1,13 @@
 # BREIFLEY Backend
 
-Express API, Argon2id + HTTP-only cookie / Bearer token authentication, PostgreSQL persistence, Google Gemini LLM orchestration, ScopeGuard validation, and client reply diff engine for BREIFLEY.
+Express API, Argon2id + HTTP-only cookie / Bearer token authentication, PostgreSQL persistence, Groq LLM orchestration, ScopeGuard validation, and client reply diff engine for BREIFLEY.
 
 ## Local Development
 
 ```bash
 npm install
 cp .env.example .env
-# Edit .env with DATABASE_URL and your GEMINI_API_KEY (or MOCK_MODE=true for offline dev)
+# Edit .env with DATABASE_URL and your GROQ_API_KEY (or MOCK_MODE=true for offline dev)
 npm run migrate:dry-run
 npm run migrate
 npm run dev
@@ -77,9 +77,9 @@ A root [render.yaml](../render.yaml) Blueprint is provided for deploying Postgre
 - `CORS_ORIGIN=https://<your-frontend-service>.onrender.com`
 - `SESSION_TTL_HOURS=168`
 - `AUTH_RATE_LIMIT_MAX=15`
-- `LLM_PROVIDER=gemini`
-- `GEMINI_MODEL=gemini-2.5-flash` *(or any available free-tier Gemini model)*
-- `GEMINI_API_KEY=<your-gemini-api-key>` *(from Google AI Studio; backend-only)*
+- `LLM_PROVIDER=groq`
+- `GROQ_MODEL=openai/gpt-oss-20b` *(or `llama-3.1-8b-instant` on Groq free/developer tier)*
+- `GROQ_API_KEY=<your-groq-api-key>` *(from GroqCloud Console; backend-only)*
 - `LLM_TIMEOUT_MS=35000`
 - `MOCK_MODE=false`
 

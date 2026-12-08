@@ -22,9 +22,9 @@ export async function createTestHarness({
   const { app, db } = createApp({
     configOverrides: {
       NODE_ENV: 'test',
-      LLM_PROVIDER: 'gemini',
-      GEMINI_MODEL: 'gemini-2.5-flash',
-      GEMINI_API_KEY: 'test-only-stub-key',
+      LLM_PROVIDER: 'groq',
+      GROQ_MODEL: 'openai/gpt-oss-20b',
+      GROQ_API_KEY: 'test-only-stub-key',
       MOCK_MODE: 'false',
       COOKIE_SAME_SITE: '',
       AUTH_RATE_LIMIT_MAX: '100',

@@ -2,15 +2,21 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createClient, createTestHarness, registerAndLogin } from './testHelper.js';
 
-test('GET /api/health reports provider "gemini", AI configuration status, and database without exposing secrets', async () => {
+test('GET /api/health reports provider "groq", AI configuration status, and database without exposing secrets', async () => {
   const srv = await createTestHarness();
   try {
+    const rootHealthRes = await fetch(`${srv.baseUrl}/health`);
+    assert.equal(rootHealthRes.status, 200);
+    const rootHealth = await rootHealthRes.json();
+    assert.equal(rootHealth.provider, 'groq');
+    assert.equal(rootHealth.model, 'openai/gpt-oss-20b');
+
     const res = await fetch(`${srv.baseUrl}/api/health`);
     assert.equal(res.status, 200);
     const body = await res.json();
     assert.equal(body.ok, true);
-    assert.equal(body.provider, 'gemini');
-    assert.equal(body.model, 'gemini-2.5-flash');
+    assert.equal(body.provider, 'groq');
+    assert.equal(body.model, 'openai/gpt-oss-20b');
     assert.equal(body.aiConfigured, true);
     assert.equal(body.mockMode, false);
     assert.equal(body.database.connected, true);
@@ -20,13 +26,13 @@ test('GET /api/health reports provider "gemini", AI configuration status, and da
   }
 
   const srvUnconfigured = await createTestHarness({
-    configOverrides: { GEMINI_API_KEY: '', LLM_API_KEY: '', MOCK_MODE: 'auto' },
+    configOverrides: { GROQ_API_KEY: '', GEMINI_API_KEY: '', LLM_API_KEY: '', MOCK_MODE: 'auto' },
   });
   try {
     const res = await fetch(`${srvUnconfigured.baseUrl}/api/health`);
     assert.equal(res.status, 200);
     const body = await res.json();
-    assert.equal(body.provider, 'gemini');
+    assert.equal(body.provider, 'groq');
     assert.equal(body.aiConfigured, false);
     assert.equal(body.mockMode, true);
   } finally {
@@ -34,7 +40,7 @@ test('GET /api/health reports provider "gemini", AI configuration status, and da
   }
 });
 
-test('1. Successful request analysis with mocked Gemini structured JSON', async () => {
+test('1. Successful request analysis with mocked Groq structured JSON', async () => {
   const inputText = 'Build a modern e-commerce website with product pages and secure payments. No blog needed.';
   const srv = await createTestHarness({
     llmCall: async () =>
@@ -106,7 +112,7 @@ test('1. Successful request analysis with mocked Gemini structured JSON', async 
     });
     assert.equal(status, 200);
     assert.equal(data.source, 'ai');
-    assert.equal(data.provider, 'gemini');
+    assert.equal(data.provider, 'groq');
     assert.equal(data.requirements.length, 4);
     assert.equal(data.requirements[0].evidence[0].quote, 'e-commerce website');
     assert.equal(
@@ -140,9 +146,14 @@ test('2. Invalid request handling returns 400 with structured error', async () =
   }
 });
 
-test('3. Missing GEMINI_API_KEY behavior when MOCK_MODE=false returns 503 error and does NOT fall back to mock', async () => {
+test('3. Missing GROQ_API_KEY behavior when MOCK_MODE=false returns 503 error and ignores legacy key vars', async () => {
   const srv = await createTestHarness({
-    configOverrides: { GEMINI_API_KEY: '', LLM_API_KEY: '', MOCK_MODE: 'false' },
+    configOverrides: {
+      GROQ_API_KEY: '',
+      GEMINI_API_KEY: 'ignored-legacy-gemini-key',
+      LLM_API_KEY: 'ignored-legacy-llm-key',
+      MOCK_MODE: 'false',
+    },
   });
   try {
     const client = createClient(srv.baseUrl);
@@ -451,12 +462,11 @@ test('9 & 10. Approved update application & rejection of unapproved/invalid upda
   }
 });
 
-test('11. Mock fallback works across analyze & generate-brief when no GEMINI_API_KEY is configured in dev', async () => {
+test('11. Mock fallback works across analyze & generate-brief when no GROQ_API_KEY is configured in dev', async () => {
   const srv = await createTestHarness({
     configOverrides: {
       NODE_ENV: 'development',
-      GEMINI_API_KEY: '',
-      LLM_API_KEY: '',
+      GROQ_API_KEY: '',
       MOCK_MODE: 'auto',
     },
   });
@@ -488,7 +498,7 @@ test('11. Mock fallback works across analyze & generate-brief when no GEMINI_API
 test('12. Production mode NEVER silently uses mock output even if MOCK_MODE=true', async () => {
   const { analyzeRequestService } = await import('../src/services/scopeEngine.js');
   const { getConfig } = await import('../src/config/env.js');
-  const prodConfig = getConfig({ NODE_ENV: 'production', GEMINI_API_KEY: '', MOCK_MODE: 'true' });
+  const prodConfig = getConfig({ NODE_ENV: 'production', GROQ_API_KEY: '', MOCK_MODE: 'true' });
   assert.equal(prodConfig.mockMode, false);
   await assert.rejects(
     () => analyzeRequestService({ text: 'Build a modern website quickly.', messageId: 'msg_1' }, { config: prodConfig }),
@@ -496,24 +506,32 @@ test('12. Production mode NEVER silently uses mock output even if MOCK_MODE=true
   );
 });
 
-test('POST /api/generate-brief uses Google GenAI SDK with GEMINI_MODEL, preserves format, and enforces To be confirmed', async () => {
+test('POST /api/generate-brief uses Groq SDK with GROQ_MODEL, preserves format, and enforces To be confirmed', async () => {
   let capturedCall = null;
   const srv = await createTestHarness({
-    configOverrides: { GEMINI_MODEL: 'gemini-2.0-flash' },
+    configOverrides: { GROQ_MODEL: 'llama-3.1-8b-instant' },
     clientFactory: () => ({
-      models: {
-        async generateContent(params) {
-          capturedCall = params;
-          return {
-            text: JSON.stringify({
-              overview: 'Test Project delivers a confirmed corporate website.',
-              deliverables: '- Website',
-              deadline: 'Invented June 1', // Must be overridden to "To be confirmed" since deadline is missing
-              features: 'Invented Dark Mode', // Must be overridden to "To be confirmed" since only proposed
-              pending: '- Deadline\n- Live chat (proposed — needs approval)',
-              openQuestions: '- Target date?',
-            }),
-          };
+      chat: {
+        completions: {
+          async create(params) {
+            capturedCall = params;
+            return {
+              choices: [
+                {
+                  message: {
+                    content: JSON.stringify({
+                      overview: 'Test Project delivers a confirmed corporate website.',
+                      deliverables: '- Website',
+                      deadline: 'Invented June 1', // Must be overridden to "To be confirmed" since deadline is missing
+                      features: 'Invented Dark Mode', // Must be overridden to "To be confirmed" since only proposed
+                      pending: '- Deadline\n- Live chat (proposed — needs approval)',
+                      openQuestions: '- Target date?',
+                    }),
+                  },
+                },
+              ],
+            };
+          },
         },
       },
     }),
@@ -533,10 +551,12 @@ test('POST /api/generate-brief uses Google GenAI SDK with GEMINI_MODEL, preserve
     });
     assert.equal(status, 200);
     assert.equal(data.source, 'ai');
-    assert.equal(data.provider, 'gemini');
-    assert.equal(data.model, 'gemini-2.0-flash');
-    assert.equal(capturedCall.model, 'gemini-2.0-flash');
-    assert.equal(capturedCall.config.responseMimeType, 'application/json');
+    assert.equal(data.provider, 'groq');
+    assert.equal(data.model, 'llama-3.1-8b-instant');
+    assert.equal(capturedCall.model, 'llama-3.1-8b-instant');
+    assert.equal(capturedCall.response_format.type, 'json_object');
+    assert.equal(capturedCall.messages[0].role, 'system');
+    assert.equal(capturedCall.messages[1].role, 'user');
     assert.equal(data.fields.overview, 'Test Project delivers a confirmed corporate website.');
     assert.equal(data.fields.deliverables, '- Website');
     assert.equal(data.fields.deadline, 'To be confirmed');
@@ -547,19 +567,21 @@ test('POST /api/generate-brief uses Google GenAI SDK with GEMINI_MODEL, preserve
   }
 });
 
-test('Gemini SDK timeout returns 504 LLM_TIMEOUT without falling back to mock', async () => {
+test('Groq SDK timeout returns 504 LLM_TIMEOUT without falling back to mock', async () => {
   const srv = await createTestHarness({
     configOverrides: { LLM_TIMEOUT_MS: '3000' },
     clientFactory: () => ({
-      models: {
-        generateContent({ config }) {
-          return new Promise((_resolve, reject) => {
-            config.abortSignal.addEventListener('abort', () => {
-              const err = new Error('Aborted');
-              err.name = 'AbortError';
-              reject(err);
+      chat: {
+        completions: {
+          create(_params, options) {
+            return new Promise((_resolve, reject) => {
+              options.signal.addEventListener('abort', () => {
+                const err = new Error('Aborted');
+                err.name = 'AbortError';
+                reject(err);
+              });
             });
-          });
+          },
         },
       },
     }),

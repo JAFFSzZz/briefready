@@ -44,7 +44,7 @@ BREIFLEY enforces **evidence-first scope engineering**:
 ## How It Works
 
 1. **Intake (`New Analysis`):** Paste a raw client message (or select a starter template) and optionally enable client PII redaction.
-2. **Structured Extraction (`/api/analyze`):** The backend sends the request to **Google Gemini** (`@google/genai`) to extract categorized requirements, clarification questions, and exact verbatim evidence offsets. (In non-production environments without an API key, `MOCK_MODE=auto` provides deterministic local rules.)
+2. **Structured Extraction (`/api/analyze`):** The backend sends the request to **Groq** (`groq-sdk`, default `openai/gpt-oss-20b`) to extract categorized requirements, clarification questions, and exact verbatim evidence offsets. (In non-production environments without an API key, `MOCK_MODE=auto` provides deterministic local rules.)
 3. **ScopeGuard Validation (`/api/validate-scope`):** Any claim lacking verifiable verbatim evidence is downgraded to `proposed` / `pending` instead of entering `included` scope.
 4. **Client Reply Processing (`/api/process-reply` & `/api/apply-updates`):** Paste client answers; BREIFLEY proposes typed diffs and flags contradictions. Approved proposals atomically update the requirement and append an entry to `change_history`.
 5. **Brief Generation (`/api/generate-brief`):** Compiles confirmed items into a structured brief (`overview`, `deliverables`, `pages`, `features`, `content`, `deadline`, `responsibilities`, `milestones`, `acceptance`, `excluded`, `pending`, `openQuestions`) and exports to Markdown.
@@ -60,7 +60,7 @@ BREIFLEY enforces **evidence-first scope engineering**:
 
 ### Backend (`briefready-backend/`)
 - **Runtime & Server:** Node.js (`>=20.0.0`), Express 4
-- **AI Integration:** Official Google GenAI SDK (`@google/genai`, default `gemini-2.5-flash`)
+- **AI Integration:** Official Groq JavaScript SDK (`groq-sdk`, default `openai/gpt-oss-20b`)
 - **Database:** PostgreSQL (`pg`) with forward-only SQL migrations
 - **Security & Auth:** `argon2` (Argon2id), `cookie-parser`, `cors`, `express-rate-limit`, CSRF tokens
 - **Testing:** Node built-in test runner (`node --test`) + `pg-mem` in-memory PostgreSQL
@@ -89,7 +89,7 @@ BREIFLEY enforces **evidence-first scope engineering**:
 │   │   ├── middleware/           # Session attachment, requireAuth, requireCsrf
 │   │   ├── repositories/         # Auth & owner-scoped project PostgreSQL repositories
 │   │   ├── routes/               # /api/auth, /api/projects, /api/* scope endpoints
-│   │   ├── services/             # Google Gemini client, prompts, ScopeGuard, mock fallback
+│   │   ├── services/             # Groq SDK client, prompts, ScopeGuard, mock fallback
 │   │   └── validation/           # Request & schema validation
 │   └── tests/                    # Automated API, auth/DB isolation, and migration tests
 │
@@ -105,7 +105,7 @@ BREIFLEY enforces **evidence-first scope engineering**:
 ### Prerequisites
 - **Node.js** `>= 20.0.0` and `npm`
 - **PostgreSQL** database (local PostgreSQL or Supabase/Render Postgres URI)
-- **Google Gemini API Key** from Google AI Studio (optional for non-production development when `MOCK_MODE=auto`)
+- **Groq API Key** from GroqCloud Console (optional for non-production development when `MOCK_MODE=auto`)
 
 ### 1. Backend Setup (`briefready-backend`)
 
@@ -115,7 +115,7 @@ npm install
 cp .env.example .env
 ```
 
-Edit `briefready-backend/.env` with your local `DATABASE_URL` and `GEMINI_API_KEY` (or leave `GEMINI_API_KEY` as placeholder with `MOCK_MODE=auto` in development).
+Edit `briefready-backend/.env` with your local `DATABASE_URL` and `GROQ_API_KEY` (or leave `GROQ_API_KEY` as placeholder with `MOCK_MODE=auto` in development).
 
 Preview and apply database migrations, then start the backend server:
 
@@ -143,7 +143,7 @@ Open `http://localhost:5173`. Vite proxies `/api/*` requests to `http://localhos
 ### 3. Tests & Production Build
 
 ```bash
-# Backend automated suite (uses pg-mem + mocked Gemini responses)
+# Backend automated suite (uses pg-mem + mocked Groq responses)
 cd briefready-backend
 npm test
 
@@ -168,10 +168,10 @@ npm run build
 | `SESSION_TTL_HOURS` | Session lifetime in hours | `168` |
 | `COOKIE_SAME_SITE` | Cookie policy (`auto`, `lax`, `strict`, or `none`) | `auto` |
 | `AUTH_RATE_LIMIT_MAX` | Max `/register` & `/login` requests per 15-min window | `15` |
-| `LLM_PROVIDER` | AI provider identifier | `gemini` |
-| `GEMINI_MODEL` | Google Gemini model name | `gemini-2.5-flash` |
-| `GEMINI_API_KEY` | Google AI Studio API key (backend-only) | `your_gemini_api_key_here` |
-| `LLM_TIMEOUT_MS` | Timeout in ms for Gemini requests | `35000` |
+| `LLM_PROVIDER` | AI provider identifier | `groq` |
+| `GROQ_MODEL` | Groq chat-completion model ID (free/developer tier) | `openai/gpt-oss-20b` |
+| `GROQ_API_KEY` | Groq API key (backend-only) | `your_groq_api_key_here` |
+| `LLM_TIMEOUT_MS` | Timeout in ms for Groq requests | `35000` |
 | `MOCK_MODE` | Non-production fallback (`auto`, `true`, or `false`; always disabled in production) | `auto` |
 
 ### Frontend (`briefready-frontend/.env.example`)

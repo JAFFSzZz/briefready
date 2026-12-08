@@ -1,22 +1,22 @@
-import { GoogleGenAI } from '@google/genai';
+import Groq, { APIConnectionTimeoutError, APIUserAbortError } from 'groq-sdk';
 import { AppError } from '../utils/errors.js';
 import { logger } from '../utils/logger.js';
 
 /**
- * Call Google Gemini using the official `@google/genai` SDK and return raw JSON text.
- * Reads the key from `config.apiKey` (sourced from `process.env.GEMINI_API_KEY`).
+ * Call Groq chat completions using the official `groq-sdk` and return raw JSON text.
+ * Reads the key strictly from `config.apiKey` (sourced from `process.env.GROQ_API_KEY`).
  * Never logs API keys or credentials.
  */
 export async function callLlmJson({ systemPrompt, userPrompt, config, clientFactory }) {
-  if (config.provider !== 'gemini') {
-    throw new AppError(400, 'UNSUPPORTED_PROVIDER', `Unsupported LLM_PROVIDER "${config.provider}". Expected "gemini".`);
+  if (config.provider !== 'groq') {
+    throw new AppError(400, 'UNSUPPORTED_PROVIDER', `Unsupported LLM_PROVIDER "${config.provider}". Expected "groq".`);
   }
 
   if (!config.hasApiKey) {
     throw new AppError(
       503,
       'MISSING_API_KEY',
-      'No GEMINI_API_KEY is configured for Gemini. Set GEMINI_API_KEY in backend environment variables.'
+      'No GROQ_API_KEY is configured for Groq. Set GROQ_API_KEY in backend environment variables.'
     );
   }
 
@@ -24,38 +24,50 @@ export async function callLlmJson({ systemPrompt, userPrompt, config, clientFact
   const timer = setTimeout(() => ctl.abort(), config.timeoutMs);
 
   try {
-    const ai = clientFactory ? clientFactory(config) : new GoogleGenAI({ apiKey: config.apiKey });
-    const response = await ai.models.generateContent({
-      model: config.model,
-      contents: userPrompt,
-      config: {
-        systemInstruction: systemPrompt,
-        temperature: 0.1,
-        responseMimeType: 'application/json',
-        abortSignal: ctl.signal,
-      },
-    });
+    const groq = clientFactory
+      ? clientFactory(config)
+      : new Groq({ apiKey: config.apiKey, timeout: config.timeoutMs });
 
-    const content = response?.text;
+    const response = await groq.chat.completions.create(
+      {
+        model: config.model,
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userPrompt },
+        ],
+        temperature: 0.1,
+        response_format: { type: 'json_object' },
+      },
+      {
+        signal: ctl.signal,
+      }
+    );
+
+    const content = response?.choices?.[0]?.message?.content;
     if (!content) {
-      throw new AppError(502, 'INVALID_LLM_OUTPUT', 'Gemini returned no text content.');
+      throw new AppError(502, 'INVALID_LLM_OUTPUT', 'Groq returned no text content.');
     }
     return content;
   } catch (err) {
     if (err instanceof AppError) throw err;
-    if (err?.name === 'AbortError' || ctl.signal.aborted) {
-      throw new AppError(504, 'LLM_TIMEOUT', `Gemini request timed out after ${config.timeoutMs}ms.`);
+    if (
+      err?.name === 'AbortError' ||
+      err instanceof APIUserAbortError ||
+      err instanceof APIConnectionTimeoutError ||
+      ctl.signal.aborted
+    ) {
+      throw new AppError(504, 'LLM_TIMEOUT', `Groq request timed out after ${config.timeoutMs}ms.`);
     }
     if (typeof err?.status === 'number' && err.status >= 400) {
-      logger.warn('Gemini upstream error', { status: err.status });
+      logger.warn('Groq upstream error', { status: err.status });
       throw new AppError(
         502,
         'LLM_UPSTREAM_ERROR',
-        `Gemini provider responded with HTTP ${err.status}${err.message ? `: ${String(err.message).slice(0, 180)}` : ''}`
+        `Groq provider responded with HTTP ${err.status}${err.message ? `: ${String(err.message).slice(0, 180)}` : ''}`
       );
     }
-    logger.error('Gemini SDK error', { error: err?.message || 'Unknown error', provider: config.provider });
-    throw new AppError(502, 'LLM_NETWORK_ERROR', `Failed to reach Gemini API: ${err?.message || 'Unknown error'}`);
+    logger.error('Groq SDK error', { error: err?.message || 'Unknown error', provider: config.provider });
+    throw new AppError(502, 'LLM_NETWORK_ERROR', `Failed to reach Groq API: ${err?.message || 'Unknown error'}`);
   } finally {
     clearTimeout(timer);
   }

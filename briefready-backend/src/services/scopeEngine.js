@@ -27,7 +27,7 @@ function ensureAiOrExplicitMock(config) {
     throw new AppError(
       503,
       'MISSING_API_KEY',
-      `AI provider "${config.provider}" is not configured (missing GEMINI_API_KEY). Set GEMINI_API_KEY on the backend, or enable MOCK_MODE=true for local development only.`
+      `AI provider "${config.provider}" is not configured (missing GROQ_API_KEY). Set GROQ_API_KEY on the backend, or enable MOCK_MODE=true for local development only.`
     );
   }
   return 'ai';
@@ -204,7 +204,7 @@ function pickValidatedField(aiValue, deterministicValue) {
 }
 
 /**
- * Generates a structured project brief using Google Gemini when configured,
+ * Generates a structured project brief using Groq when configured,
  * or falls back to deterministic mock brief assembly when in mock mode.
  * Grounded strictly in confirmed & included requirements; unresolved fields remain "To be confirmed".
  */
@@ -228,7 +228,7 @@ export async function generateBriefService(project, { config, llmCall = callLlmJ
 
   const parsed = parseJsonSafely(rawText);
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new AppError(502, 'INVALID_LLM_OUTPUT', 'Gemini brief output must be a JSON object.');
+    throw new AppError(502, 'INVALID_LLM_OUTPUT', 'Groq brief output must be a JSON object.');
   }
 
   const fields = {

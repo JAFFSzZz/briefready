@@ -67,6 +67,8 @@ export function createApp({ configOverrides = {}, pool = null, llmCall, clientFa
       ok: true,
       service: 'breifley-backend',
       environment: config.nodeEnv,
+      provider: config.provider,
+      model: config.model,
       aiConfigured: config.hasApiKey,
       mockMode: config.mockMode,
       database,
