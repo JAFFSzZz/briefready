@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { AppError } from '../utils/errors.js';
+import { DEMO_PROJECT_ID, DEMO_USER_ID, seedDemoProject } from '../db/seedDemo.js';
 import {
   clearSessionCookies,
   extractSessionToken,
@@ -43,7 +44,7 @@ function validateLoginInput(body) {
   return { email, password };
 }
 
-export function createAuthRouter({ authRepo, config }) {
+export function createAuthRouter({ authRepo, config, db = null, seedDemo = seedDemoProject }) {
   const router = Router();
 
   const authLimiter = rateLimit({
@@ -56,6 +57,20 @@ export function createAuthRouter({ authRepo, config }) {
         ok: false,
         code: 'RATE_LIMITED',
         error: 'Too many authentication attempts. Please try again later.',
+      });
+    },
+  });
+
+  const demoLimiter = rateLimit({
+    windowMs: config.demoRateLimitWindowMs,
+    max: config.demoRateLimitMax,
+    standardHeaders: true,
+    legacyHeaders: false,
+    handler: (_req, res) => {
+      res.status(429).json({
+        ok: false,
+        code: 'RATE_LIMITED',
+        error: 'Too many demo session requests. Please try again in a few minutes.',
       });
     },
   });
@@ -89,6 +104,29 @@ export function createAuthRouter({ authRepo, config }) {
       const session = await authRepo.createSession(user.id);
       setSessionCookies(res, config, session, req);
       res.json({ user, csrfToken: session.csrfToken, sessionToken: session.rawToken });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/demo', demoLimiter, requireCsrf, async (req, res, next) => {
+    try {
+      await seedDemo(db);
+      const user = await authRepo.findUserById(DEMO_USER_ID);
+      if (!user) {
+        throw new AppError(500, 'DEMO_UNAVAILABLE', 'Demo user could not be initialized.');
+      }
+      await authRepo.cleanupExpiredSessions({ limit: 100 });
+      const session = await authRepo.createSession(user.id, {
+        ttlHours: config.demoSessionTtlHours,
+      });
+      setSessionCookies(res, config, session, req);
+      res.json({
+        user,
+        csrfToken: session.csrfToken,
+        sessionToken: session.rawToken,
+        demoProjectId: DEMO_PROJECT_ID,
+      });
     } catch (err) {
       next(err);
     }

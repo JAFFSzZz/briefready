@@ -18,6 +18,7 @@ import PageHeader from '../components/PageHeader';
 import ToggleSwitch from '../components/ui/ToggleSwitch';
 import TiltCard from '../components/motion/TiltCard';
 import { SpotlightCard } from '../components/motion/PageTransition';
+import { useAuth } from '../hooks/AuthContext';
 import { useProjects } from '../hooks/ProjectsContext';
 import { useToast } from '../hooks/ToastContext';
 import * as api from '../services/api';
@@ -36,6 +37,7 @@ const PROCESSING_STEPS = [
 
 export default function NewAnalysis() {
   const navigate = useNavigate();
+  const { isDemo } = useAuth();
   const { addProject, settings } = useProjects();
   const { toast } = useToast();
 
@@ -60,6 +62,10 @@ export default function NewAnalysis() {
   );
 
   async function onAnalyze(override = null) {
+    if (isDemo) {
+      setError('Demo workspace is read-only. Create a free account to analyze custom requests.');
+      return;
+    }
     const rawText = override?.text ?? text;
     const rawName = override?.name ?? name;
     const rawCat = override?.category ?? category;
@@ -165,6 +171,15 @@ export default function NewAnalysis() {
         subtitle="Paste the client’s raw email or chat message. BREIFLEY preserves every sentence verbatim, isolates confirmed scope, flags subjective wording, and audits missing decisions."
       />
 
+      {isDemo && (
+        <div
+          role="status"
+          className="rounded-xl border border-[#F4B544]/35 bg-[#F4B544]/10 px-4 py-3 text-xs text-[#F4B544]"
+        >
+          Demo mode is read-only — running new scope analyses is disabled. Exit demo mode or register a free account to analyze custom requests.
+        </div>
+      )}
+
       <div className="grid items-start gap-6 lg:grid-cols-12">
         {/* Main Composer */}
         <SpotlightCard as="section" className="card p-5 sm:p-6 lg:col-span-8">
@@ -179,7 +194,7 @@ export default function NewAnalysis() {
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="e.g. Modern E-commerce Storefront"
-                disabled={loading}
+                disabled={loading || isDemo}
               />
             </div>
             <div>
@@ -191,7 +206,7 @@ export default function NewAnalysis() {
                 className="input"
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
-                disabled={loading}
+                disabled={loading || isDemo}
               >
                 <option value="">Not specified</option>
                 {CATEGORIES.map((c) => (
@@ -212,7 +227,7 @@ export default function NewAnalysis() {
                 <button
                   type="button"
                   onClick={pasteClipboard}
-                  disabled={loading}
+                  disabled={loading || isDemo}
                   className="btn-ghost btn-sm !py-1"
                 >
                   <ClipboardPaste className="h-3.5 w-3.5 text-[#FF6678]" />
@@ -221,7 +236,7 @@ export default function NewAnalysis() {
                 <button
                   type="button"
                   onClick={clearAll}
-                  disabled={loading || (!text && !name)}
+                  disabled={loading || isDemo || (!text && !name)}
                   className="btn-ghost btn-sm !py-1"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
@@ -239,13 +254,13 @@ export default function NewAnalysis() {
                 if (error) setError('');
               }}
               onKeyDown={(e) => {
-                if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !loading) {
+                if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !loading && !isDemo) {
                   e.preventDefault();
                   onAnalyze();
                 }
               }}
               placeholder="Paste the client's raw request here, e.g. “Build a modern e-commerce website quickly. We need product pages, secure payments, and an admin dashboard...”"
-              disabled={loading}
+              disabled={loading || isDemo}
             />
 
             {/* Live Intake Telemetry & Signal Strip */}
@@ -365,10 +380,10 @@ export default function NewAnalysis() {
               <CornerDownLeft className="h-3.5 w-3.5 text-muted/80" />
               Press <kbd className="rounded border border-edge bg-surface px-1 py-0.5 font-mono text-[10px]">Ctrl+Enter</kbd> to analyze · Text stored verbatim
             </span>
-            <button type="button" onClick={() => onAnalyze()} disabled={loading} className="btn-primary !px-6 !py-2.5">
+            <button type="button" onClick={() => onAnalyze()} disabled={loading || isDemo} className="btn-primary !px-6 !py-2.5">
               {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
-              {loading ? 'Analyzing request…' : 'Analyze Request'}
-              {!loading && <ArrowRight className="h-4 w-4" />}
+              {isDemo ? 'Disabled in Demo Mode' : loading ? 'Analyzing request…' : 'Analyze Request'}
+              {!loading && !isDemo && <ArrowRight className="h-4 w-4" />}
             </button>
           </div>
         </SpotlightCard>
@@ -399,7 +414,7 @@ export default function NewAnalysis() {
                   <div className="mt-3 flex items-center gap-2 border-t border-edge/70 pt-2.5">
                     <button
                       type="button"
-                      disabled={loading}
+                      disabled={loading || isDemo}
                       onClick={() => applyPreset(preset)}
                       className="btn-secondary btn-sm flex-1 !py-1.5 text-[11px]"
                     >
@@ -407,7 +422,7 @@ export default function NewAnalysis() {
                     </button>
                     <button
                       type="button"
-                      disabled={loading}
+                      disabled={loading || isDemo}
                       onClick={() => {
                         applyPreset(preset);
                         onAnalyze(preset);

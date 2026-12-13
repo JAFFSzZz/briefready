@@ -5,6 +5,7 @@ import PageHeader from '../components/PageHeader';
 import EmptyState from '../components/EmptyState';
 import SegmentedControl from '../components/ui/SegmentedControl';
 import { SourceBadge, StatusPill } from '../components/StatusBadge';
+import { useAuth } from '../hooks/AuthContext';
 import { useProjects } from '../hooks/ProjectsContext';
 import { useToast } from '../hooks/ToastContext';
 import { computeReadiness, projectStats, projectStatus } from '../utils/project';
@@ -19,6 +20,7 @@ const STATUS_FILTERS = [
 
 export default function HistoryPage() {
   const navigate = useNavigate();
+  const { isDemo } = useAuth();
   const { projects, activeProject, setActiveId, deleteProject } = useProjects();
   const { toast } = useToast();
 
@@ -51,10 +53,12 @@ export default function HistoryPage() {
         title="Analysis history"
         subtitle="All project scope analyses saved in your authenticated BREIFLEY account. Search, filter, or jump straight back into any workspace."
         actions={
-          <Link to="/app/new" className="btn-primary btn-sm !py-2">
-            <Plus className="h-3.5 w-3.5" />
-            New Analysis
-          </Link>
+          !isDemo && (
+            <Link to="/app/new" className="btn-primary btn-sm !py-2">
+              <Plus className="h-3.5 w-3.5" />
+              New Analysis
+            </Link>
+          )
         }
       />
 
@@ -146,23 +150,25 @@ export default function HistoryPage() {
                       <Link to="/app/briefs" onClick={() => setActiveId(p.id)} className="btn-ghost btn-sm">
                         Brief
                       </Link>
-                      <button
-                        type="button"
-                        className="btn-ghost btn-sm !px-2 hover:!text-[#F21D36]"
-                        aria-label={`Delete ${p.name}`}
-                        onClick={async () => {
-                          if (window.confirm(`Delete "${p.name}"? This cannot be undone.`)) {
-                            try {
-                              await deleteProject(p.id);
-                              toast(`Deleted "${p.name}"`, { tone: 'info' });
-                            } catch (e) {
-                              toast('Could not delete project', { description: e.message, tone: 'error' });
+                      {!isDemo && p.currentUserRole !== 'viewer' && (
+                        <button
+                          type="button"
+                          className="btn-ghost btn-sm !px-2 hover:!text-[#F21D36]"
+                          aria-label={`Delete ${p.name}`}
+                          onClick={async () => {
+                            if (window.confirm(`Delete "${p.name}"? This cannot be undone.`)) {
+                              try {
+                                await deleteProject(p.id);
+                                toast(`Deleted "${p.name}"`, { tone: 'info' });
+                              } catch (e) {
+                                toast('Could not delete project', { description: e.message, tone: 'error' });
+                              }
                             }
-                          }
-                        }}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
+                          }}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
                     </div>
                   </div>
                 );

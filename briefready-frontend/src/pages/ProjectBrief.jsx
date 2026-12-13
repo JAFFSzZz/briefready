@@ -18,6 +18,7 @@ import NoProject from '../components/NoProject';
 import CopyButton from '../components/CopyButton';
 import DeliverablesChecklist from '../components/DeliverablesChecklist';
 import MockNotice from '../components/MockNotice';
+import { useAuth } from '../hooks/AuthContext';
 import { useProjects } from '../hooks/ProjectsContext';
 import { useToast } from '../hooks/ToastContext';
 import * as api from '../services/api';
@@ -34,8 +35,10 @@ export default function ProjectBrief() {
 }
 
 function BriefEditor({ project }) {
+  const { isDemo } = useAuth();
   const { replaceProject, refreshProject, settings } = useProjects();
   const { toast } = useToast();
+  const readOnly = Boolean(isDemo || project.currentUserRole === 'viewer');
 
   const [draft, setDraft] = useState(() => effectiveBrief(project));
   const [saveUi, setSaveUi] = useState({ saveState: 'saved', error: '', conflictError: false });
@@ -107,12 +110,14 @@ function BriefEditor({ project }) {
   }, []);
 
   function handleFieldChange(k, v) {
+    if (readOnly) return;
     const next = { ...draft, [k]: v };
     setDraft(next);
     saverRef.current.updateDraft(next, { autoSave: settings.autoSaveBrief !== false });
   }
 
   async function persistManual() {
+    if (readOnly) return;
     await saverRef.current.flush({ silent: false });
   }
 
@@ -133,6 +138,7 @@ function BriefEditor({ project }) {
   }
 
   async function regenerate() {
+    if (readOnly) return;
     if (!window.confirm('Regenerate from confirmed requirements? Your manual edits to this brief will be replaced.')) {
       return;
     }
@@ -234,15 +240,17 @@ function BriefEditor({ project }) {
           subtitle="Built strictly from confirmed details. Unresolved items stay marked “To be confirmed”. Edit any section directly like a document."
           actions={
             <>
-              <button
-                type="button"
-                onClick={persistManual}
-                disabled={saveState === 'saved' || saveState === 'saving' || busy}
-                className="btn-primary btn-sm !py-2"
-              >
-                <Save className="h-3.5 w-3.5" />
-                {saveState === 'saving' ? 'Saving…' : 'Save'}
-              </button>
+              {!readOnly && (
+                <button
+                  type="button"
+                  onClick={persistManual}
+                  disabled={saveState === 'saved' || saveState === 'saving' || busy}
+                  className="btn-primary btn-sm !py-2"
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  {saveState === 'saving' ? 'Saving…' : 'Save'}
+                </button>
+              )}
               <CopyButton
                 text={() => briefToText(draft)}
                 label="Copy Brief"
@@ -277,27 +285,35 @@ function BriefEditor({ project }) {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <ProjectPicker />
           <div className="mb-5 flex flex-wrap items-center gap-3 text-xs">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-edge bg-surface px-3 py-1 font-medium">
-              {saveState === 'saving' ? (
-                <>
-                  <Loader2 className="h-3 w-3 animate-spin text-[#F4B544]" />
-                  <span className="text-[#F4B544]">Autosaving...</span>
-                </>
-              ) : saveState === 'error' ? (
-                <span className="text-[#FF5266]">Save failed</span>
-              ) : saveState === 'dirty' ? (
-                <span className="text-[#F4B544]">Unsaved edits</span>
-              ) : (
-                <>
-                  <CheckCircle2 className="h-3 w-3 text-[#25D98A]" />
-                  <span className="text-[#25D98A]">All changes saved</span>
-                </>
-              )}
-            </span>
-            <button type="button" onClick={regenerate} disabled={busy || saveState === 'saving'} className="btn-ghost btn-sm">
-              {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
-              Regenerate from scope
-            </button>
+            {readOnly ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#F4B544]/35 bg-[#F4B544]/10 px-3 py-1 font-medium text-[#F4B544]">
+                Read-only viewer mode — export Markdown, PDF, or Print anytime
+              </span>
+            ) : (
+              <>
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-edge bg-surface px-3 py-1 font-medium">
+                  {saveState === 'saving' ? (
+                    <>
+                      <Loader2 className="h-3 w-3 animate-spin text-[#F4B544]" />
+                      <span className="text-[#F4B544]">Autosaving...</span>
+                    </>
+                  ) : saveState === 'error' ? (
+                    <span className="text-[#FF5266]">Save failed</span>
+                  ) : saveState === 'dirty' ? (
+                    <span className="text-[#F4B544]">Unsaved edits</span>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="h-3 w-3 text-[#25D98A]" />
+                      <span className="text-[#25D98A]">All changes saved</span>
+                    </>
+                  )}
+                </span>
+                <button type="button" onClick={regenerate} disabled={busy || saveState === 'saving'} className="btn-ghost btn-sm">
+                  {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+                  Regenerate from scope
+                </button>
+              </>
+            )}
           </div>
         </div>
 
@@ -427,6 +443,7 @@ function BriefEditor({ project }) {
               <p className="text-xs font-semibold text-[#FF6678]">Verified project brief</p>
               <input
                 aria-label="Project name"
+                readOnly={readOnly}
                 className="mt-2 w-full border-0 bg-transparent p-0 text-3xl font-bold tracking-[-0.03em] text-ink outline-none focus:text-ink sm:text-4xl"
                 value={draft.name}
                 onChange={(e) => handleFieldChange('name', e.target.value)}
@@ -452,7 +469,7 @@ function BriefEditor({ project }) {
                             Unresolved
                           </span>
                         )}
-                        {isModified && (
+                        {isModified && !readOnly && (
                           <button
                             type="button"
                             className="inline-flex items-center gap-1 text-[11px] font-medium text-[#FF6678] hover:underline"
@@ -466,6 +483,7 @@ function BriefEditor({ project }) {
                     </div>
                     <textarea
                       aria-label={label}
+                      readOnly={readOnly}
                       value={val}
                       onFocus={() => setActiveSection(k)}
                       onChange={(e) => handleFieldChange(k, e.target.value)}

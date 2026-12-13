@@ -12,7 +12,7 @@ import {
   validateProcessReplyRequest,
   validateProjectPayload,
 } from '../validation/schemas.js';
-import { requireAuth, requireCsrf } from '../middleware/auth.js';
+import { requireAuth, requireCsrf, requireWritableUser } from '../middleware/auth.js';
 import { parseExpectedVersion } from '../repositories/projectRepo.js';
 import { AppError } from '../utils/errors.js';
 
@@ -72,7 +72,7 @@ export function createApiRouter({ config, db, projectRepo, llmCall, clientFactor
     }
   }
 
-  router.post('/analyze', async (req, res, next) => {
+  router.post('/analyze', requireWritableUser, async (req, res, next) => {
     try {
       const input = validateAnalyzeRequest(req.body);
       const result = await analyzeRequestService(input, deps);
@@ -98,7 +98,7 @@ export function createApiRouter({ config, db, projectRepo, llmCall, clientFactor
     }
   });
 
-  router.post('/validate-scope', async (req, res, next) => {
+  router.post('/validate-scope', requireWritableUser, async (req, res, next) => {
     try {
       const rawProject = validateProjectPayload(req.body);
       const { project, persisted } = await resolveAuthoritativeProject(req, rawProject, 'editor');
@@ -119,7 +119,7 @@ export function createApiRouter({ config, db, projectRepo, llmCall, clientFactor
     }
   });
 
-  router.post('/generate-brief', async (req, res, next) => {
+  router.post('/generate-brief', requireWritableUser, async (req, res, next) => {
     try {
       const rawProject = validateProjectPayload(req.body);
       const { project, persisted } = await resolveAuthoritativeProject(req, rawProject, 'editor');
@@ -153,7 +153,7 @@ export function createApiRouter({ config, db, projectRepo, llmCall, clientFactor
     }
   });
 
-  router.post('/process-reply', async (req, res, next) => {
+  router.post('/process-reply', requireWritableUser, async (req, res, next) => {
     try {
       const input = validateProcessReplyRequest(req.body);
       const { project, persisted } = await resolveAuthoritativeProject(req, input.project, 'editor');
@@ -193,7 +193,7 @@ export function createApiRouter({ config, db, projectRepo, llmCall, clientFactor
     }
   });
 
-  router.post('/apply-updates', async (req, res, next) => {
+  router.post('/apply-updates', requireWritableUser, async (req, res, next) => {
     try {
       const input = validateApplyUpdatesRequest(req.body);
       const { project, persisted } = await resolveAuthoritativeProject(req, input.project, 'owner');

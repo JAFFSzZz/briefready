@@ -79,6 +79,19 @@ export function requireAuth(req, _res, next) {
   return next();
 }
 
+export function requireWritableUser(req, _res, next) {
+  if (req.user?.isDemo) {
+    return next(
+      new AppError(
+        403,
+        'DEMO_READ_ONLY',
+        'Demo mode is strictly read-only. Create a free account to analyze requests, edit scope, or save projects.'
+      )
+    );
+  }
+  return next();
+}
+
 export function requireCsrf(req, _res, next) {
   if (SAFE_METHODS.has(req.method)) return next();
   if (!req.session) return next();

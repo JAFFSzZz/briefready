@@ -73,16 +73,24 @@ export function AuthProvider({ children }) {
     }
   }, []);
 
+  const enterDemo = useCallback(async () => {
+    const res = await api.demoSessionRequest();
+    setUser(res.user);
+    return res;
+  }, []);
+
   const value = useMemo(
     () => ({
       user,
       authLoading,
       isAuthenticated: Boolean(user),
+      isDemo: Boolean(user?.isDemo),
       login,
       register,
+      enterDemo,
       logout,
     }),
-    [user, authLoading, login, register, logout]
+    [user, authLoading, login, register, enterDemo, logout]
   );
 
   return <AuthCtx.Provider value={value}>{children}</AuthCtx.Provider>;

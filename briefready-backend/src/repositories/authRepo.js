@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import argon2 from 'argon2';
 import { AppError } from '../utils/errors.js';
+import { DEMO_OWNER_EMAIL, DEMO_USER_EMAIL, DEMO_USER_ID } from '../db/seedDemo.js';
 
 export function hashSessionToken(rawToken) {
   return crypto.createHash('sha256').update(String(rawToken)).digest('hex');
@@ -15,12 +16,14 @@ export function getInitials(name, email) {
 
 export function sanitizeUser(row) {
   if (!row) return null;
+  const isDemo = row.id === DEMO_USER_ID;
   return {
     id: row.id,
     name: row.name,
     role: row.role,
     email: row.email,
     initials: getInitials(row.name, row.email),
+    isDemo,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -46,6 +49,9 @@ export function createAuthRepo(db, config) {
 
   async function createUser({ name, role, email, password }) {
     const normalizedEmail = email.trim().toLowerCase();
+    if (normalizedEmail === DEMO_USER_EMAIL || normalizedEmail === DEMO_OWNER_EMAIL) {
+      throw new AppError(409, 'RESERVED_EMAIL', 'This email address is reserved by the system.');
+    }
     const existing = await db.query('SELECT id FROM users WHERE email = $1', [normalizedEmail]);
     if (existing.rows.length > 0) {
       throw new AppError(409, 'EMAIL_EXISTS', 'An account with this email already exists.');
@@ -73,6 +79,11 @@ export function createAuthRepo(db, config) {
 
   async function authenticateUser({ email, password }) {
     const normalizedEmail = email.trim().toLowerCase();
+    if (normalizedEmail === DEMO_USER_EMAIL || normalizedEmail === DEMO_OWNER_EMAIL) {
+      await hashPassword(password).catch(() => {});
+      throw new AppError(401, 'INVALID_CREDENTIALS', 'Invalid email or password.');
+    }
+
     const res = await db.query(
       'SELECT id, name, role, email, password_hash, created_at, updated_at FROM users WHERE email = $1',
       [normalizedEmail]
@@ -92,11 +103,20 @@ export function createAuthRepo(db, config) {
     return sanitizeUser(userRow);
   }
 
-  async function createSession(userId) {
+  async function findUserById(userId) {
+    const res = await db.query(
+      'SELECT id, name, role, email, created_at, updated_at FROM users WHERE id = $1',
+      [userId]
+    );
+    return sanitizeUser(res.rows[0]);
+  }
+
+  async function createSession(userId, { ttlHours } = {}) {
     const rawToken = crypto.randomBytes(32).toString('hex');
     const sessionId = hashSessionToken(rawToken);
     const csrfToken = crypto.randomBytes(24).toString('hex');
-    const expiresAt = new Date(Date.now() + config.sessionTtlHours * 60 * 60 * 1000);
+    const hours = Number(ttlHours) > 0 ? Number(ttlHours) : config.sessionTtlHours;
+    const expiresAt = new Date(Date.now() + hours * 60 * 60 * 1000);
 
     await db.query(
       'INSERT INTO sessions (id, user_id, csrf_token, expires_at) VALUES ($1, $2, $3, $4)',
@@ -141,12 +161,30 @@ export function createAuthRepo(db, config) {
     await db.query('DELETE FROM sessions WHERE id = $1', [sessionId]);
   }
 
+  async function cleanupExpiredSessions({ limit = 100 } = {}) {
+    const boundedLimit = Math.max(1, Math.min(500, Math.floor(Number(limit) || 100)));
+    const now = new Date();
+    const res = await db.query(
+      `DELETE FROM sessions
+       WHERE id IN (
+         SELECT id FROM sessions
+         WHERE expires_at <= $1
+         ORDER BY expires_at ASC
+         LIMIT $2
+       )`,
+      [now, boundedLimit]
+    );
+    return res.rowCount || 0;
+  }
+
   return {
     createUser,
     authenticateUser,
+    findUserById,
     createSession,
     findSession,
     deleteSession,
+    cleanupExpiredSessions,
   };
 }
 

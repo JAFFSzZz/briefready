@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { AppError } from '../utils/errors.js';
-import { requireAuth, requireCsrf } from '../middleware/auth.js';
+import { requireAuth, requireCsrf, requireWritableUser } from '../middleware/auth.js';
 import { VALID_SCOPES, VALID_STATUSES, normalizeCategory } from '../validation/schemas.js';
 
 function getExpectedVersion(req) {
@@ -25,7 +25,7 @@ export function createProjectsRouter({ projectRepo }) {
     }
   });
 
-  router.post('/', async (req, res, next) => {
+  router.post('/', requireWritableUser, async (req, res, next) => {
     try {
       const body = req.body;
       if (!body || typeof body !== 'object') {
@@ -47,7 +47,7 @@ export function createProjectsRouter({ projectRepo }) {
     }
   });
 
-  router.patch('/:id', async (req, res, next) => {
+  router.patch('/:id', requireWritableUser, async (req, res, next) => {
     try {
       const body = req.body;
       if (!body || typeof body !== 'object') {
@@ -66,7 +66,7 @@ export function createProjectsRouter({ projectRepo }) {
     }
   });
 
-  router.delete('/:id', async (req, res, next) => {
+  router.delete('/:id', requireWritableUser, async (req, res, next) => {
     try {
       await projectRepo.deleteForUser(req.params.id, req.user, getExpectedVersion(req));
       res.json({ ok: true });
@@ -75,7 +75,7 @@ export function createProjectsRouter({ projectRepo }) {
     }
   });
 
-  router.post('/:id/requirements', async (req, res, next) => {
+  router.post('/:id/requirements', requireWritableUser, async (req, res, next) => {
     try {
       const b = req.body;
       if (!b || typeof b !== 'object' || !String(b.name || '').trim()) {
@@ -129,7 +129,7 @@ export function createProjectsRouter({ projectRepo }) {
     }
   });
 
-  router.patch('/:id/requirements/:reqId', async (req, res, next) => {
+  router.patch('/:id/requirements/:reqId', requireWritableUser, async (req, res, next) => {
     try {
       const b = req.body;
       if (!b || typeof b !== 'object') {
@@ -155,7 +155,7 @@ export function createProjectsRouter({ projectRepo }) {
     }
   });
 
-  router.post('/:id/proposals/:proposalId/reject', async (req, res, next) => {
+  router.post('/:id/proposals/:proposalId/reject', requireWritableUser, async (req, res, next) => {
     try {
       const project = await projectRepo.rejectProposalForUser(
         req.params.id,

@@ -1,15 +1,18 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import Lenis from 'lenis';
 import {
+  AlertCircle,
   ArrowRight,
   ArrowUpRight,
   CheckCircle2,
   Crosshair,
   FileText,
   Layers,
+  Loader2,
   Lock,
   MessageSquareText,
+  Play,
   Radar,
   ShieldCheck,
   UserCheck,
@@ -141,11 +144,29 @@ const STAGE_CAPTIONS = {
 };
 
 export default function Landing() {
-  const { user } = useAuth();
+  const navigate = useNavigate();
+  const { user, enterDemo } = useAuth();
   const [activeKey, setActiveKey] = useState('quickly');
   const [activeSectionId, setActiveSectionId] = useState('scene-beginning');
   const [storyPct, setStoryPct] = useState(0);
+  const [demoLoading, setDemoLoading] = useState(false);
+  const [demoError, setDemoError] = useState('');
   const current = HERO_ANNOTATIONS[activeKey];
+
+  async function handleTryDemo() {
+    if (demoLoading) return;
+    setDemoError('');
+    setDemoLoading(true);
+    try {
+      const res = await enterDemo();
+      const dest = res?.demoProjectId ? `/app/analysis/${res.demoProjectId}` : '/app';
+      navigate(dest);
+    } catch (err) {
+      setDemoError(err?.message || 'Unable to launch demo workspace right now. Please try again.');
+    } finally {
+      setDemoLoading(false);
+    }
+  }
 
   const storyRef = useRef(null);
   const scrollRef = useRef({ progress: 0, smooth: 0 });
@@ -250,6 +271,19 @@ export default function Landing() {
               </Link>
             ) : (
               <>
+                <button
+                  type="button"
+                  onClick={handleTryDemo}
+                  disabled={demoLoading}
+                  className="btn-secondary btn-sm !py-2 text-xs font-semibold"
+                >
+                  {demoLoading ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[#FF6678]" />
+                  ) : (
+                    <Play className="h-3.5 w-3.5 text-[#FF6678]" />
+                  )}
+                  Try Demo
+                </button>
                 <Link to="/login" className="btn-ghost text-xs">
                   Sign in
                 </Link>
@@ -331,12 +365,18 @@ export default function Landing() {
             </p>
 
             <div className="mt-7 flex flex-wrap items-center gap-3">
-              <Link to="/app" className="btn-primary !px-6 !py-3 text-sm font-semibold">
-                Launch Workspace
+              <button
+                type="button"
+                onClick={handleTryDemo}
+                disabled={demoLoading}
+                className="btn-primary !px-6 !py-3 text-sm font-semibold"
+              >
+                {demoLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
+                {demoLoading ? 'Loading Demo…' : 'Try Demo (Read-only)'}
+              </button>
+              <Link to="/app" className="btn-secondary !px-5 !py-3 text-sm font-semibold">
+                {user ? 'Open Workspace' : 'Sign In / Workspace'}
                 <ArrowRight className="h-4 w-4" />
-              </Link>
-              <Link to="/app/new" className="btn-secondary !px-5 !py-3 text-sm font-semibold">
-                Paste a Request
               </Link>
               <button
                 type="button"
@@ -347,6 +387,15 @@ export default function Landing() {
                 Pulse Sentinel
               </button>
             </div>
+            {demoError && (
+              <p
+                role="alert"
+                className="mt-3 flex items-center gap-2 rounded-xl border border-[#F21D36]/40 bg-[#F21D36]/10 px-3.5 py-2 text-xs font-medium text-[#FF6678]"
+              >
+                <AlertCircle className="h-4 w-4 shrink-0" />
+                <span>{demoError}</span>
+              </p>
+            )}
 
             <div className="mt-10 flex flex-wrap items-center gap-x-7 gap-y-3 border-t border-edge/80 pt-5">
               <div>
@@ -593,12 +642,18 @@ export default function Landing() {
               Enter the workspace with a pre-loaded demonstration analysis or drop in your own client message.
             </p>
             <div className="mt-8 flex flex-wrap justify-center gap-3">
-              <Link to="/app" className="btn-primary !px-7 !py-3 text-sm font-semibold">
-                Enter Workspace
+              <button
+                type="button"
+                onClick={handleTryDemo}
+                disabled={demoLoading}
+                className="btn-primary !px-7 !py-3 text-sm font-semibold"
+              >
+                {demoLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
+                {demoLoading ? 'Loading Demo…' : 'Try Demo Workspace'}
+              </button>
+              <Link to="/app" className="btn-secondary !px-6 !py-3 text-sm font-semibold">
+                Open Workspace
                 <ArrowRight className="h-4 w-4" />
-              </Link>
-              <Link to="/app/new" className="btn-secondary !px-6 !py-3 text-sm font-semibold">
-                Start New Analysis
               </Link>
             </div>
           </div>

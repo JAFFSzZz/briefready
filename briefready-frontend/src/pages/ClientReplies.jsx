@@ -23,6 +23,7 @@ import HistoryList from '../components/HistoryList';
 import AnnotatedText from '../components/AnnotatedText';
 import { SpotlightCard } from '../components/motion/PageTransition';
 import { SourceBadge, StatusBadge, TypeBadge } from '../components/StatusBadge';
+import { useAuth } from '../hooks/AuthContext';
 import { useProjects } from '../hooks/ProjectsContext';
 import { useToast } from '../hooks/ToastContext';
 import * as api from '../services/api';
@@ -32,6 +33,7 @@ import { buildBrief } from '../utils/brief';
 import { cx, formatDateTime, nowISO } from '../utils/helpers';
 
 export default function ClientReplies() {
+  const { isDemo } = useAuth();
   const { activeProject: project, updateProject, replaceProject } = useProjects();
   const { toast } = useToast();
 
@@ -46,6 +48,8 @@ export default function ClientReplies() {
   if (!project) {
     return <NoProject text="Analyze a client request first. Replies are matched against its open requirements." />;
   }
+
+  const readOnly = Boolean(isDemo || project.currentUserRole === 'viewer');
 
   const brief = buildBrief(project);
   const pendingReqs = project.requirements.filter((r) => OPEN.includes(r.status));
@@ -220,11 +224,18 @@ export default function ClientReplies() {
               <label htmlFor="reply" className="label !mb-0">
                 Client’s latest reply
               </label>
-              <button type="button" onClick={pasteReply} disabled={loading} className="btn-ghost btn-sm !py-1">
-                <ClipboardPaste className="h-3.5 w-3.5 text-[#FF6678]" />
-                Paste
-              </button>
+              {!readOnly && (
+                <button type="button" onClick={pasteReply} disabled={loading} className="btn-ghost btn-sm !py-1">
+                  <ClipboardPaste className="h-3.5 w-3.5 text-[#FF6678]" />
+                  Paste
+                </button>
+              )}
             </div>
+            {readOnly && (
+              <p className="mb-3 rounded-xl border border-[#F4B544]/30 bg-[#F4B544]/10 px-3 py-2 text-xs text-[#F4B544]">
+                Read-only demo view — submitting new client replies or approving/rejecting proposals is disabled.
+              </p>
+            )}
             <textarea
               id="reply"
               className="input min-h-[190px] resize-y text-[14px] leading-relaxed"
@@ -234,38 +245,46 @@ export default function ClientReplies() {
                 setError('');
               }}
               onKeyDown={(e) => {
-                if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !loading) {
+                if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !loading && !readOnly) {
                   e.preventDefault();
                   analyze();
                 }
               }}
-              placeholder="Paste the client's follow-up email or chat answer here..."
-              disabled={loading}
+              placeholder={
+                readOnly
+                  ? 'Read-only in demo mode. Inspect the preloaded UrbanCart follow-up reply and proposed updates below.'
+                  : "Paste the client's follow-up email or chat answer here..."
+              }
+              disabled={loading || readOnly}
             />
             <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] tabular-nums text-muted">
               <span>{text.length} chars · Press Ctrl+Enter to analyze</span>
               <span>Matched against {pendingReqs.length} open requirement(s)</span>
             </div>
             <div className="mt-4 flex flex-wrap items-center gap-2">
-              <button type="button" onClick={analyze} disabled={loading} className="btn-primary">
+              <button type="button" onClick={analyze} disabled={loading || readOnly} className="btn-primary">
                 {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
                 {loading ? 'Analyzing Reply…' : 'Analyze Reply'}
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setText(SAMPLE_REPLY);
-                  setError('');
-                }}
-                disabled={loading}
-                className="btn-secondary"
-              >
-                <Wand2 className="h-4 w-4 text-[#FF6678]" />
-                Use example reply
-              </button>
-              <button type="button" onClick={() => setText('')} disabled={loading || !text} className="btn-ghost">
-                Clear
-              </button>
+              {!readOnly && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setText(SAMPLE_REPLY);
+                      setError('');
+                    }}
+                    disabled={loading}
+                    className="btn-secondary"
+                  >
+                    <Wand2 className="h-4 w-4 text-[#FF6678]" />
+                    Use example reply
+                  </button>
+                  <button type="button" onClick={() => setText('')} disabled={loading || !text} className="btn-ghost">
+                    Clear
+                  </button>
+                </>
+              )}
             </div>
           </SpotlightCard>
 
@@ -432,7 +451,7 @@ export default function ClientReplies() {
                   <p className="font-mono text-[11px] text-muted">
                     {m.id} · {formatDateTime(m.createdAt)}
                   </p>
-                  {pendingForMsg.length > 1 && (
+                  {pendingForMsg.length > 1 && !readOnly && (
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
@@ -484,6 +503,7 @@ export default function ClientReplies() {
                     p={p}
                     busy={busyId !== null}
                     loading={busyId === p.id}
+                    readOnly={readOnly}
                     selected={Boolean(selectedProposalIds[p.id])}
                     highlightSelected={selectedHighlightId === p.id}
                     onToggleSelect={() =>
@@ -539,7 +559,7 @@ export default function ClientReplies() {
   );
 }
 
-function ProposalCard({ p, busy, loading, selected, highlightSelected, onToggleSelect, onAccept, onReject }) {
+function ProposalCard({ p, busy, loading, readOnly = false, selected, highlightSelected, onToggleSelect, onAccept, onReject }) {
   const decided = p.decision !== 'pending';
   const isConflict = p.type === 'Conflict';
 
@@ -556,7 +576,7 @@ function ProposalCard({ p, busy, loading, selected, highlightSelected, onToggleS
       )}
     >
       <div className="flex flex-wrap items-center gap-2">
-        {!decided && (
+        {!decided && !readOnly && (
           <input
             type="checkbox"
             checked={selected}
@@ -647,7 +667,7 @@ function ProposalCard({ p, busy, loading, selected, highlightSelected, onToggleS
         </p>
       )}
 
-      {!decided && (
+      {!decided && !readOnly && (
         <div className="mt-4 flex flex-wrap gap-2">
           <button type="button" onClick={onAccept} disabled={busy} className="btn-primary btn-sm">
             {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}

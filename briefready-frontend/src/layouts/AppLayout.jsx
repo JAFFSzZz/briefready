@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Link, Navigate, NavLink, Outlet, useLocation } from 'react-router-dom';
+import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
   ChevronRight,
   Command,
+  Eye,
   FileSearch,
   FileText,
   History,
@@ -52,7 +53,8 @@ export default function AppLayout() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [importingLegacy, setImportingLegacy] = useState(false);
   const { pathname } = useLocation();
-  const { user, authLoading, logout } = useAuth();
+  const navigate = useNavigate();
+  const { user, isDemo, authLoading, logout } = useAuth();
   const {
     activeProject,
     projects,
@@ -211,17 +213,30 @@ export default function AppLayout() {
           )}
         </div>
 
-        <Link
-          to="/app/new"
-          title="New Analysis"
-          className={cx(
-            'btn-primary mb-4 w-full !py-2 text-[13px] font-semibold',
-            collapsed && 'lg:!px-0'
-          )}
-        >
-          <Plus className="h-4 w-4 shrink-0" strokeWidth={2.6} />
-          <span className={cx(collapsed && 'lg:hidden')}>New Analysis</span>
-        </Link>
+        {isDemo ? (
+          <div
+            title="New Analysis disabled in read-only demo mode"
+            className={cx(
+              'mb-4 flex w-full cursor-not-allowed items-center justify-center gap-2 rounded-xl border border-edge bg-panel/70 px-3 py-2 text-[13px] font-medium text-muted opacity-75',
+              collapsed && 'lg:px-0'
+            )}
+          >
+            <Lock className="h-3.5 w-3.5 shrink-0 text-[#F4B544]" />
+            <span className={cx(collapsed && 'lg:hidden')}>New Analysis (Locked)</span>
+          </div>
+        ) : (
+          <Link
+            to="/app/new"
+            title="New Analysis"
+            className={cx(
+              'btn-primary mb-4 w-full !py-2 text-[13px] font-semibold',
+              collapsed && 'lg:!px-0'
+            )}
+          >
+            <Plus className="h-4 w-4 shrink-0" strokeWidth={2.6} />
+            <span className={cx(collapsed && 'lg:hidden')}>New Analysis</span>
+          </Link>
+        )}
 
         <div className="flex-1 space-y-4 overflow-y-auto pr-0.5">
           <div>
@@ -339,10 +354,17 @@ export default function AppLayout() {
               </Link>
               <ChevronRight className="hidden h-3.5 w-3.5 text-muted/60 sm:inline" />
               <span className="font-semibold text-ink">{currentSection}</span>
-              <span className="ml-2 hidden items-center gap-1 rounded-full border border-edge bg-surface px-2 py-0.5 text-[10.5px] text-muted xl:inline-flex">
-                <Lock className="h-2.5 w-2.5 text-[#FF6678]" />
-                Authenticated session
-              </span>
+              {isDemo ? (
+                <span className="ml-2 hidden items-center gap-1 rounded-full border border-[#F4B544]/40 bg-[#F4B544]/10 px-2.5 py-0.5 text-[10.5px] font-semibold text-[#F4B544] xl:inline-flex">
+                  <Eye className="h-2.5 w-2.5" />
+                  DEMO MODE — Read only
+                </span>
+              ) : (
+                <span className="ml-2 hidden items-center gap-1 rounded-full border border-edge bg-surface px-2 py-0.5 text-[10.5px] text-muted xl:inline-flex">
+                  <Lock className="h-2.5 w-2.5 text-[#FF6678]" />
+                  Authenticated session
+                </span>
+              )}
             </nav>
           </div>
 
@@ -418,6 +440,47 @@ export default function AppLayout() {
           </div>
         </header>
 
+        {isDemo && (
+          <div
+            role="status"
+            className="no-print relative z-10 border-b border-[#F4B544]/35 bg-[#F4B544]/10 px-4 py-2 text-xs sm:px-6 lg:px-8"
+          >
+            <div className="mx-auto flex max-w-[1400px] flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#F4B544]/45 bg-[#F4B544]/15 px-2.5 py-0.5 text-[11px] font-bold tracking-wide text-[#F4B544]">
+                  <Eye className="h-3 w-3" />
+                  DEMO MODE — Read only
+                </span>
+                <span className="text-ink/90">
+                  Exploring the seeded sample project. Editing, deletion, AI runs, and brief modifications are disabled.
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await logout();
+                    navigate('/register');
+                  }}
+                  className="btn-primary btn-sm !py-1 text-[11px]"
+                >
+                  Create Free Account
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await logout();
+                    navigate('/login');
+                  }}
+                  className="btn-ghost btn-sm !py-1 text-[11px]"
+                >
+                  Exit Demo
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Active Route Content */}
         <main className="relative z-10 mx-auto w-full max-w-[1400px] flex-1 px-4 py-6 sm:px-6 lg:px-8 print:p-0">
           {projectsError && (
@@ -425,7 +488,7 @@ export default function AppLayout() {
               {projectsError}
             </div>
           )}
-          {legacyProjects.length > 0 && (
+          {!isDemo && legacyProjects.length > 0 && (
             <div className="no-print mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#F4B544]/35 bg-[#F4B544]/[0.08] px-4 py-3 text-xs">
               <span className="text-ink">
                 Found <strong>{legacyProjects.length}</strong> legacy project(s) saved in this browser’s localStorage. Import them to your PostgreSQL account or dismiss.

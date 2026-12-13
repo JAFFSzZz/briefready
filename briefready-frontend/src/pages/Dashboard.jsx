@@ -38,6 +38,7 @@ import ToggleSwitch from '../components/ui/ToggleSwitch';
 import { SourceBadge, StatusPill } from '../components/StatusBadge';
 import ScopeWorkflowDiagram from '../components/workflow/ScopeWorkflowDiagram';
 import { Scroll3DCard, ScrollProgressLaser } from '../components/motion/Scroll3D';
+import { useAuth } from '../hooks/AuthContext';
 import { useProjects } from '../hooks/ProjectsContext';
 import { useToast } from '../hooks/ToastContext';
 import * as api from '../services/api';
@@ -45,10 +46,12 @@ import { CATEGORIES, EXAMPLE_PRESETS } from '../data/samples';
 import { buildSegments } from '../utils/highlight';
 import {
   allHistory,
+  canRunDashboardDemoFallback,
   computeReadiness,
   createProject,
   EVENT_LABELS,
   extractCriticalRisks,
+  isProjectReadOnly,
   openQuestions,
   projectStats,
   projectStatus,
@@ -68,8 +71,10 @@ const TABS = [
 
 export default function Dashboard() {
   const navigate = useNavigate();
-  const { projects, activeProject, settings, setActiveId, addProject, deleteProject } = useProjects();
+  const { projects, projectsLoading, activeProject, settings, setActiveId, addProject, deleteProject } = useProjects();
+  const { isDemo } = useAuth();
   const { toast } = useToast();
+  const readOnly = isProjectReadOnly({ isDemo, project: activeProject });
 
   const [draftText, setDraftText] = useState(activeProject?.messages?.[0]?.text || EXAMPLE_PRESETS[0].text);
   const [category, setCategory] = useState(activeProject?.category || 'E-commerce');
@@ -192,6 +197,7 @@ export default function Dashboard() {
   }, [activeProject, draftText, isDraftSynced]);
 
   async function runAnalysis(customText = draftText, customCategory = category, customName = null) {
+    if (!canRunDashboardDemoFallback({ isDemo, project: activeProject })) return;
     const raw = customText.trim();
     if (!raw) {
       setError('Paste a client request first so BREIFLEY can analyze it.');
@@ -253,6 +259,7 @@ export default function Dashboard() {
   }
 
   function pickPreset(preset) {
+    if (!canRunDashboardDemoFallback({ isDemo, project: activeProject })) return;
     setExampleOpen(false);
     setDraftText(preset.text);
     setCategory(preset.category);
@@ -278,24 +285,39 @@ export default function Dashboard() {
           </div>
         </div>
 
-        <EmptyState
-          icon={FileSearch}
-          title="No project analyses yet"
-          text="Paste a client's raw request to inspect confirmed facts, vague wording, and missing scope decisions—or load the e-commerce demonstration sample."
-          actionLabel="Analyze a Request"
-          to="/app/new"
-          secondary={
-            <button
-              type="button"
-              disabled={analyzing}
-              onClick={() => pickPreset(EXAMPLE_PRESETS[0])}
-              className="btn-secondary"
-            >
-              {analyzing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Wand2 className="h-4 w-4 text-[#FF6678]" />}
-              Load E-commerce Demo
-            </button>
-          }
-        />
+        {isDemo ? (
+          <div className="card p-8 text-center">
+            <p className="text-sm font-semibold text-ink">
+              {projectsLoading ? 'Loading read-only demo project…' : 'Demo project unavailable right now'}
+            </p>
+            <p className="mx-auto mt-2 max-w-md text-xs text-muted">
+              {projectsLoading
+                ? 'Fetching the preloaded UrbanCart demonstration workspace.'
+                : 'Demo mode is strictly read-only. Create a free account to analyze custom client requests.'}
+            </p>
+          </div>
+        ) : (
+          <EmptyState
+            icon={FileSearch}
+            title="No project analyses yet"
+            text="Paste a client's raw request to inspect confirmed facts, vague wording, and missing scope decisions—or load the e-commerce demonstration sample."
+            actionLabel="Analyze a Request"
+            to="/app/new"
+            secondary={
+              canRunDashboardDemoFallback({ isDemo, project: activeProject }) ? (
+                <button
+                  type="button"
+                  disabled={analyzing}
+                  onClick={() => pickPreset(EXAMPLE_PRESETS[0])}
+                  className="btn-secondary"
+                >
+                  {analyzing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Wand2 className="h-4 w-4 text-[#FF6678]" />}
+                  Load E-commerce Demo
+                </button>
+              ) : null
+            }
+          />
+        )}
       </div>
     );
   }
@@ -609,48 +631,50 @@ export default function Dashboard() {
                 <h2 className="text-[15px] font-semibold tracking-tight text-ink">Original client request</h2>
               </div>
 
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setEditing((v) => !v)}
-                  className="btn-secondary btn-sm !py-1"
-                >
-                  <Pencil className="h-3 w-3" />
-                  {editing ? 'Highlights' : 'Edit text'}
-                </button>
-
-                <div className="relative">
+              {!readOnly && (
+                <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => setExampleOpen((o) => !o)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#F21D36]/35 bg-[#F21D36]/10 px-3 py-1 text-xs font-medium text-[#FF6678] transition hover:bg-[#F21D36]/20"
+                    onClick={() => setEditing((v) => !v)}
+                    className="btn-secondary btn-sm !py-1"
                   >
-                    Example
-                    <ChevronDown className="h-3.5 w-3.5" />
+                    <Pencil className="h-3 w-3" />
+                    {editing ? 'Highlights' : 'Edit text'}
                   </button>
-                  {exampleOpen && (
-                    <>
-                      <div className="fixed inset-0 z-20" onClick={() => setExampleOpen(false)} />
-                      <div className="absolute right-0 z-30 mt-1.5 w-64 rounded-xl border border-edge bg-panel p-1.5 shadow-2xl">
-                        {EXAMPLE_PRESETS.map((preset) => (
-                          <button
-                            key={preset.id}
-                            type="button"
-                            onClick={() => pickPreset(preset)}
-                            className="w-full rounded-lg px-3 py-2 text-left transition hover:bg-[#F21D36]/10"
-                          >
-                            <p className="text-xs font-semibold text-ink">{preset.label}</p>
-                            <p className="mt-0.5 line-clamp-1 text-[11px] text-muted">{preset.description}</p>
-                          </button>
-                        ))}
-                      </div>
-                    </>
-                  )}
+
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() => setExampleOpen((o) => !o)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#F21D36]/35 bg-[#F21D36]/10 px-3 py-1 text-xs font-medium text-[#FF6678] transition hover:bg-[#F21D36]/20"
+                    >
+                      Example
+                      <ChevronDown className="h-3.5 w-3.5" />
+                    </button>
+                    {exampleOpen && (
+                      <>
+                        <div className="fixed inset-0 z-20" onClick={() => setExampleOpen(false)} />
+                        <div className="absolute right-0 z-30 mt-1.5 w-64 rounded-xl border border-edge bg-panel p-1.5 shadow-2xl">
+                          {EXAMPLE_PRESETS.map((preset) => (
+                            <button
+                              key={preset.id}
+                              type="button"
+                              onClick={() => pickPreset(preset)}
+                              className="w-full rounded-lg px-3 py-2 text-left transition hover:bg-[#F21D36]/10"
+                            >
+                              <p className="text-xs font-semibold text-ink">{preset.label}</p>
+                              <p className="mt-0.5 line-clamp-1 text-[11px] text-muted">{preset.description}</p>
+                            </button>
+                          ))}
+                        </div>
+                      </>
+                    )}
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
 
-            {editing || !isDraftSynced ? (
+            {(editing || !isDraftSynced) && !readOnly ? (
               <textarea
                 value={draftText}
                 onChange={(e) => {
@@ -663,9 +687,14 @@ export default function Dashboard() {
               />
             ) : (
               <div
-                onClick={() => setEditing(true)}
-                title="Click a highlighted phrase to inspect, or empty space to edit"
-                className="surface-box min-h-[118px] cursor-text p-4 transition hover:border-[#F21D36]/45"
+                onClick={() => {
+                  if (!readOnly) setEditing(true);
+                }}
+                title={readOnly ? 'Click a highlighted phrase to inspect evidence' : 'Click a highlighted phrase to inspect, or empty space to edit'}
+                className={cx(
+                  'surface-box min-h-[118px] p-4 transition hover:border-[#F21D36]/45',
+                  !readOnly && 'cursor-text'
+                )}
               >
                 <p className="whitespace-pre-wrap text-[15px] leading-8 text-ink">
                   <span className="text-muted">“</span>
@@ -705,48 +734,50 @@ export default function Dashboard() {
               </p>
             )}
 
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-3">
-                <div className="relative flex items-center">
-                  <Briefcase className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-[#FF6678]" />
-                  <select
-                    aria-label="Project category"
-                    value={category}
-                    onChange={(e) => setCategory(e.target.value)}
-                    className="input !w-auto !py-2 !pl-9 !pr-8 text-xs font-medium"
-                  >
-                    {CATEGORIES.map((c) => (
-                      <option key={c} value={c}>{c}</option>
-                    ))}
-                  </select>
+            {!readOnly && (
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="relative flex items-center">
+                    <Briefcase className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-[#FF6678]" />
+                    <select
+                      aria-label="Project category"
+                      value={category}
+                      onChange={(e) => setCategory(e.target.value)}
+                      className="input !w-auto !py-2 !pl-9 !pr-8 text-xs font-medium"
+                    >
+                      {CATEGORIES.map((c) => (
+                        <option key={c} value={c}>{c}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-muted">
+                    <ShieldCheck className="h-4 w-4 text-[#FF6678]" />
+                    <span>Redact PII</span>
+                    <ToggleSwitch checked={redactPII} onChange={setRedactPII} />
+                  </label>
                 </div>
 
-                <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-muted">
-                  <ShieldCheck className="h-4 w-4 text-[#FF6678]" />
-                  <span>Redact PII</span>
-                  <ToggleSwitch checked={redactPII} onChange={setRedactPII} />
-                </label>
+                <button
+                  type="button"
+                  onClick={() => runAnalysis()}
+                  disabled={analyzing}
+                  className="btn-primary !px-5 !py-2 text-xs font-semibold sm:text-sm"
+                >
+                  {analyzing ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Running Pipeline…
+                    </>
+                  ) : (
+                    <>
+                      Run Scope Analysis
+                      <ArrowRight className="h-4 w-4" />
+                    </>
+                  )}
+                </button>
               </div>
-
-              <button
-                type="button"
-                onClick={() => runAnalysis()}
-                disabled={analyzing}
-                className="btn-primary !px-5 !py-2 text-xs font-semibold sm:text-sm"
-              >
-                {analyzing ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    Running Pipeline…
-                  </>
-                ) : (
-                  <>
-                    Run Scope Analysis
-                    <ArrowRight className="h-4 w-4" />
-                  </>
-                )}
-              </button>
-            </div>
+            )}
           </section>
 
           <section className="card overflow-hidden">
@@ -1146,23 +1177,25 @@ export default function Dashboard() {
                           <Link to={`/app/analysis/${p.id}`} className="btn-secondary btn-sm !py-1">
                             Inspect
                           </Link>
-                          <button
-                            type="button"
-                            className="btn-ghost btn-sm !px-1.5 hover:!text-[#F21D36]"
-                            aria-label={`Delete ${p.name}`}
-                            onClick={async () => {
-                              if (window.confirm(`Delete "${p.name}"? This cannot be undone.`)) {
-                                try {
-                                  await deleteProject(p.id);
-                                  toast(`Deleted "${p.name}"`, { tone: 'info' });
-                                } catch (e) {
-                                  toast('Could not delete project', { description: e.message, tone: 'error' });
+                          {!isDemo && p.currentUserRole !== 'viewer' && (
+                            <button
+                              type="button"
+                              className="btn-ghost btn-sm !px-1.5 hover:!text-[#F21D36]"
+                              aria-label={`Delete ${p.name}`}
+                              onClick={async () => {
+                                if (window.confirm(`Delete "${p.name}"? This cannot be undone.`)) {
+                                  try {
+                                    await deleteProject(p.id);
+                                    toast(`Deleted "${p.name}"`, { tone: 'info' });
+                                  } catch (e) {
+                                    toast('Could not delete project', { description: e.message, tone: 'error' });
+                                  }
                                 }
-                              }
-                            }}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
+                              }}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>

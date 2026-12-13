@@ -304,3 +304,13 @@ export function redactPersonalData(text) {
     .replace(PHONE_RE, '[REDACTED PHONE]')
     .replace(/\b(?:Mr\.|Mrs\.|Ms\.|Dr\.)\s+[A-Z][a-z]+(?:\s+[A-Z][a-z]+)?/g, '[REDACTED NAME]');
 }
+
+/** Shared read-only workspace guard for Demo Mode and viewer memberships. */
+export function isProjectReadOnly({ isDemo = false, project = null } = {}) {
+  return Boolean(isDemo || project?.currentUserRole === 'viewer');
+}
+
+/** Only interactive normal workspaces may trigger the empty-state demo analysis shortcut. */
+export function canRunDashboardDemoFallback({ isDemo = false, project = null } = {}) {
+  return !isProjectReadOnly({ isDemo, project });
+}

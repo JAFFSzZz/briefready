@@ -28,6 +28,7 @@ const Workspace3DStage = lazy(() => import('../components/three/Workspace3DStage
 import MockNotice from '../components/MockNotice';
 import CopyButton from '../components/CopyButton';
 import NoProject from '../components/NoProject';
+import { useAuth } from '../hooks/AuthContext';
 import { useProjects } from '../hooks/ProjectsContext';
 import { useToast } from '../hooks/ToastContext';
 import * as api from '../services/api';
@@ -70,8 +71,10 @@ export default function AnalysisResults() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { projects, activeProject, settings, setActiveId, replaceProject } = useProjects();
+  const { isDemo } = useAuth();
   const { toast } = useToast();
   const project = id ? projects.find((p) => p.id === id) : activeProject;
+  const readOnly = Boolean(isDemo || project?.currentUserRole === 'viewer');
 
   const [filter, setFilter] = useState('all');
   const [query, setQuery] = useState('');
@@ -592,6 +595,7 @@ export default function AnalysisResults() {
                   compact={settings.compactCards}
                   onSave={save}
                   onLocate={locateInDocument}
+                  readOnly={readOnly}
                 />
               ))
             ) : (

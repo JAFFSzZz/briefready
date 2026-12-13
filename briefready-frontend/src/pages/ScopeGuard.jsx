@@ -25,6 +25,7 @@ import { SpotlightCard } from '../components/motion/PageTransition';
 import { ScopeBadge, StatusBadge, TypeBadge } from '../components/StatusBadge';
 
 const Workspace3DStage = lazy(() => import('../components/three/Workspace3DStage'));
+import { useAuth } from '../hooks/AuthContext';
 import { useProjects } from '../hooks/ProjectsContext';
 import { useToast } from '../hooks/ToastContext';
 import * as api from '../services/api';
@@ -68,6 +69,7 @@ const EMPTY = {
 
 export default function ScopeGuard() {
   const { activeProject: project, updateProject, replaceProject } = useProjects();
+  const { isDemo } = useAuth();
   const { toast } = useToast();
 
   const [filter, setFilter] = useState('all');
@@ -86,6 +88,8 @@ export default function ScopeGuard() {
   const [newClause, setNewClause] = useState({ name: '', value: 'Explicitly excluded by client', quote: '' });
 
   if (!project) return <NoProject />;
+
+  const readOnly = Boolean(isDemo || project.currentUserRole === 'viewer');
 
   const items = { included: [], pending: [], excluded: [] };
   project.requirements.forEach((r) => {
@@ -244,14 +248,18 @@ export default function ScopeGuard() {
               <Box className="h-3.5 w-3.5 text-[#FF6678]" />
               {show3D ? 'Hide 3D Shield' : '3D Shield'}
             </button>
-            <button type="button" className="btn-secondary btn-sm !py-2" onClick={() => setAddingClause((v) => !v)}>
-              <Plus className="h-3.5 w-3.5 text-[#FF5266]" />
-              Add Exclusion Clause
-            </button>
-            <button type="button" className="btn-primary btn-sm !py-2" onClick={validate} disabled={checking}>
-              {checking ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ShieldCheck className="h-3.5 w-3.5" />}
-              Validate Scope
-            </button>
+            {!readOnly && (
+              <>
+                <button type="button" className="btn-secondary btn-sm !py-2" onClick={() => setAddingClause((v) => !v)}>
+                  <Plus className="h-3.5 w-3.5 text-[#FF5266]" />
+                  Add Exclusion Clause
+                </button>
+                <button type="button" className="btn-primary btn-sm !py-2" onClick={validate} disabled={checking}>
+                  {checking ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ShieldCheck className="h-3.5 w-3.5" />}
+                  Validate Scope
+                </button>
+              </>
+            )}
           </>
         }
       />
@@ -508,7 +516,7 @@ export default function ScopeGuard() {
                           <ScopeBadge scope={i.scope} />
                           {i.proposed && <TypeBadge type="Add" />}
                           <span className="font-mono text-[11px] text-muted">{i.category}</span>
-                          {s.key === 'excluded' && !isEditing && (
+                          {s.key === 'excluded' && !isEditing && !readOnly && (
                             <button
                               type="button"
                               onClick={() => startEditClause(i)}

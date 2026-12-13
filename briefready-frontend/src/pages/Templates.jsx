@@ -4,6 +4,7 @@ import { AlertTriangle, ArrowRight, LayoutGrid, Loader2, Sparkles } from 'lucide
 import PageHeader from '../components/PageHeader';
 import TiltCard from '../components/motion/TiltCard';
 import { EXAMPLE_PRESETS } from '../data/samples';
+import { useAuth } from '../hooks/AuthContext';
 import { useProjects } from '../hooks/ProjectsContext';
 import { useToast } from '../hooks/ToastContext';
 import * as api from '../services/api';
@@ -11,11 +12,13 @@ import { createProject, detectVagueTerms } from '../utils/project';
 
 export default function Templates() {
   const navigate = useNavigate();
+  const { isDemo } = useAuth();
   const { addProject } = useProjects();
   const { toast } = useToast();
   const [busyId, setBusyId] = useState(null);
 
   async function launchTemplate(preset) {
+    if (isDemo) return;
     setBusyId(preset.id);
     try {
       const start = performance.now();
@@ -62,6 +65,15 @@ export default function Templates() {
         title="Scope analysis templates"
         subtitle="Launch realistic client requests to test quote-backed extraction, subjective wording detection, and ScopeGuard boundaries."
       />
+
+      {isDemo && (
+        <div
+          role="status"
+          className="rounded-xl border border-[#F4B544]/35 bg-[#F4B544]/10 px-4 py-3 text-xs text-[#F4B544]"
+        >
+          Demo mode is read-only — launching starter templates requires signing up for a free workspace account.
+        </div>
+      )}
 
       <div className="grid gap-5 md:grid-cols-2">
         {EXAMPLE_PRESETS.map((preset) => {
@@ -114,10 +126,12 @@ export default function Templates() {
                 <button
                   type="button"
                   onClick={() => launchTemplate(preset)}
-                  disabled={busyId !== null}
+                  disabled={busyId !== null || isDemo}
                   className="btn-primary mt-5 w-full !py-2.5"
                 >
-                  {isBusy ? (
+                  {isDemo ? (
+                    <span>Read-only in Demo Mode</span>
+                  ) : isBusy ? (
                     <>
                       <Loader2 className="h-4 w-4 animate-spin" />
                       Analyzing template…

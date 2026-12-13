@@ -33,7 +33,7 @@ import { cx } from '../utils/helpers';
  */
 export default function CommandPalette({ open, onClose }) {
   const navigate = useNavigate();
-  const { user, logout } = useAuth();
+  const { user, isDemo, logout } = useAuth();
   const { projects, activeProject, setActiveId, settings, updateSettings } = useProjects();
   const [query, setQuery] = useState('');
   const [cursor, setCursor] = useState(0);
@@ -52,15 +52,19 @@ export default function CommandPalette({ open, onClose }) {
   const items = useMemo(() => {
     const analysisPath = activeProject ? `/app/analysis/${activeProject.id}` : '/app/new';
     const navActions = [
-      {
-        id: 'nav-new',
-        group: 'Quick actions',
-        label: 'Start new scope analysis',
-        hint: 'Intake studio',
-        icon: Plus,
-        accent: true,
-        run: () => navigate('/app/new'),
-      },
+      ...(!isDemo
+        ? [
+            {
+              id: 'nav-new',
+              group: 'Quick actions',
+              label: 'Start new scope analysis',
+              hint: 'Intake studio',
+              icon: Plus,
+              accent: true,
+              run: () => navigate('/app/new'),
+            },
+          ]
+        : []),
       {
         id: 'nav-dashboard',
         group: 'Workspace',

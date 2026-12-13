@@ -7,7 +7,7 @@ import HistoryList from './HistoryList';
 import { useToast } from '../hooks/ToastContext';
 import { cx } from '../utils/helpers';
 
-export default function RequirementCard({ req, selected, onSave, onLocate, compact = false }) {
+export default function RequirementCard({ req, selected, onSave, onLocate, compact = false, readOnly = false }) {
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [expanded, setExpanded] = useState(!compact);
@@ -82,7 +82,7 @@ export default function RequirementCard({ req, selected, onSave, onLocate, compa
               <span className="hidden sm:inline">Locate quote</span>
             </button>
           )}
-          {!editing && (
+          {!editing && !readOnly && (
             <button type="button" onClick={startEdit} className="btn-ghost btn-sm">
               <Pencil className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Edit</span>

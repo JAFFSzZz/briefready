@@ -16,6 +16,7 @@ import {
 import PageHeader from '../components/PageHeader';
 import ToggleSwitch from '../components/ui/ToggleSwitch';
 import { SpotlightCard } from '../components/motion/PageTransition';
+import { useAuth } from '../hooks/AuthContext';
 import { useProjects } from '../hooks/ProjectsContext';
 import { useToast } from '../hooks/ToastContext';
 import { checkBackend } from '../services/api';
@@ -30,6 +31,7 @@ const SETTINGS_NAV = [
 ];
 
 export default function SettingsPage() {
+  const { isDemo } = useAuth();
   const { settings, updateSettings, clearProjects, resetEverything, projects } = useProjects();
   const { toast } = useToast();
 
@@ -291,14 +293,18 @@ export default function SettingsPage() {
                 <Download className="h-3.5 w-3.5 text-[#FF6678]" />
                 Export Backup (.json)
               </button>
-              <button type="button" onClick={() => setConfirmMode('clear')} className="btn-secondary btn-sm">
-                <Trash2 className="h-3.5 w-3.5" />
-                Clear All Projects
-              </button>
-              <button type="button" onClick={() => setConfirmMode('reset')} className="btn-ghost btn-sm">
-                <RotateCcw className="h-3.5 w-3.5" />
-                Reset to Demo Sample
-              </button>
+              {!isDemo && (
+                <>
+                  <button type="button" onClick={() => setConfirmMode('clear')} className="btn-secondary btn-sm">
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Clear All Projects
+                  </button>
+                  <button type="button" onClick={() => setConfirmMode('reset')} className="btn-ghost btn-sm">
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    Reset to Demo Sample
+                  </button>
+                </>
+              )}
             </div>
 
             {confirmMode && (

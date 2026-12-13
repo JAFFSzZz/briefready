@@ -51,6 +51,7 @@ export function getConfig(overrides = {}) {
         : isRemoteSslHost || /sslmode=require|ssl=true/i.test(databaseUrl);
 
   const sessionTtlHours = Math.max(1, Number(env.SESSION_TTL_HOURS) || 24 * 7);
+  const demoSessionTtlHours = Math.max(0.05, Number(env.DEMO_SESSION_TTL_HOURS) || 2);
   const cookieSameSiteRaw = String(env.COOKIE_SAME_SITE || '').trim().toLowerCase();
   const cookieSameSite = ['lax', 'strict', 'none'].includes(cookieSameSiteRaw)
     ? cookieSameSiteRaw
@@ -60,6 +61,8 @@ export function getConfig(overrides = {}) {
 
   const authRateLimitMax = Math.max(3, Number(env.AUTH_RATE_LIMIT_MAX) || 15);
   const authRateLimitWindowMs = Math.max(1000, Number(env.AUTH_RATE_LIMIT_WINDOW_MS) || 15 * 60 * 1000);
+  const demoRateLimitMax = Math.max(3, Number(env.DEMO_RATE_LIMIT_MAX) || 20);
+  const demoRateLimitWindowMs = Math.max(1000, Number(env.DEMO_RATE_LIMIT_WINDOW_MS) || 15 * 60 * 1000);
 
   return {
     nodeEnv,
@@ -77,8 +80,11 @@ export function getConfig(overrides = {}) {
     hasDatabase: Boolean(databaseUrl),
     databaseSsl,
     sessionTtlHours,
+    demoSessionTtlHours,
     cookieSameSite,
     authRateLimitMax,
     authRateLimitWindowMs,
+    demoRateLimitMax,
+    demoRateLimitWindowMs,
   };
 }

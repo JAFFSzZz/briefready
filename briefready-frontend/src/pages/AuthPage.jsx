@@ -13,6 +13,7 @@ import {
   Loader2,
   Lock,
   Mail,
+  Play,
   ShieldCheck,
   Sparkles,
   User,
@@ -40,9 +41,10 @@ function evaluatePassword(pw) {
 export default function AuthPage({ initialMode = 'login' }) {
   const location = useLocation();
   const navigate = useNavigate();
-  const { user, login, register } = useAuth();
+  const { user, login, register, enterDemo } = useAuth();
   const { updateSettings } = useProjects();
   const { toast } = useToast();
+  const [demoLoading, setDemoLoading] = useState(false);
 
   const mode = location.pathname === '/register' ? 'register' : initialMode === 'register' ? 'register' : 'login';
 
@@ -111,6 +113,30 @@ export default function AuthPage({ initialMode = 'login' }) {
     } catch (err) {
       setError(err.message || 'Could not complete authentication.');
       setAuthState('error');
+    }
+  }
+
+  async function handleTryDemo() {
+    if (demoLoading || authState === 'loading' || authState === 'success') return;
+    setError('');
+    setDemoLoading(true);
+    setAuthState('loading');
+    try {
+      const res = await enterDemo();
+      setAuthState('success');
+      toast('Demo workspace active', {
+        description: 'Exploring UrbanCart sample in read-only demo mode.',
+        tone: 'info',
+      });
+      const dest = res?.demoProjectId ? `/app/analysis/${res.demoProjectId}` : '/app';
+      setTimeout(() => {
+        navigate(dest, { replace: true });
+      }, 250);
+    } catch (err) {
+      setError(err.message || 'Unable to launch demo session right now.');
+      setAuthState('error');
+    } finally {
+      setDemoLoading(false);
     }
   }
 
@@ -502,13 +528,29 @@ export default function AuthPage({ initialMode = 'login' }) {
 
                 <div className="my-5 flex items-center gap-3 text-[11px] text-muted">
                   <span className="h-px flex-1 bg-edge" />
-                  <span>secured with HTTP-only sessions</span>
+                  <span>or explore instantly</span>
                   <span className="h-px flex-1 bg-edge" />
                 </div>
 
-                <Link to="/" className="btn-secondary w-full !py-2.5 text-xs font-medium">
-                  Back to BREIFLEY overview
-                </Link>
+                <div className="space-y-2.5">
+                  <button
+                    type="button"
+                    onClick={handleTryDemo}
+                    disabled={demoLoading || authState === 'loading' || authState === 'success'}
+                    className="btn-secondary w-full border-[#F21D36]/40 !py-2.5 text-xs font-semibold text-ink hover:border-[#F21D36]"
+                  >
+                    {demoLoading ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-[#FF6678]" />
+                    ) : (
+                      <Play className="h-3.5 w-3.5 text-[#FF6678]" />
+                    )}
+                    {demoLoading ? 'Starting Read-Only Demo…' : 'Try Demo (No Sign-Up · Read Only)'}
+                  </button>
+
+                  <Link to="/" className="btn-ghost w-full !py-2 text-xs font-medium text-muted hover:text-ink">
+                    Back to BREIFLEY overview
+                  </Link>
+                </div>
               </motion.div>
             </AnimatePresence>
           </SpotlightCard>
