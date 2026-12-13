@@ -3,6 +3,7 @@ import {
   Box,
   CheckCircle2,
   Download,
+  FileDown,
   FileText,
   ListChecks,
   Loader2,
@@ -21,6 +22,7 @@ import { useProjects } from '../hooks/ProjectsContext';
 import { useToast } from '../hooks/ToastContext';
 import * as api from '../services/api';
 import { BRIEF_FIELDS, TBC, briefToText, buildBrief, buildChecklist, effectiveBrief } from '../utils/brief';
+import { createSerializedBriefSaver } from '../utils/briefAutosave';
 import { cx, formatDate } from '../utils/helpers';
 
 const Workspace3DStage = lazy(() => import('../components/three/Workspace3DStage'));
@@ -32,24 +34,58 @@ export default function ProjectBrief() {
 }
 
 function BriefEditor({ project }) {
-  const { updateProject, replaceProject, settings } = useProjects();
+  const { replaceProject, refreshProject, settings } = useProjects();
   const { toast } = useToast();
 
   const [draft, setDraft] = useState(() => effectiveBrief(project));
-  const [saveState, setSaveState] = useState('saved'); // 'saved' | 'saving' | 'dirty'
+  const [saveUi, setSaveUi] = useState({ saveState: 'saved', error: '', conflictError: false });
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [exportingPdf, setExportingPdf] = useState(false);
   const [activeSection, setActiveSection] = useState(BRIEF_FIELDS[0]?.[0] || 'overview');
   const [show3DBrief, setShow3DBrief] = useState(true);
-  const autoTimer = useRef(null);
+
+  const replaceProjectRef = useRef(replaceProject);
+  replaceProjectRef.current = replaceProject;
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
+
+  const saverRef = useRef(null);
+  if (!saverRef.current) {
+    saverRef.current = createSerializedBriefSaver({
+      initialProject: project,
+      saveRemote: (id, payload) => api.updateProjectRemote(id, payload),
+      debounceMs: 650,
+      onStateChange: ({ saveState, error, conflictError }) => {
+        setSaveUi({ saveState, error, conflictError });
+      },
+      onProjectSynced: (nextProject) => {
+        replaceProjectRef.current(nextProject);
+      },
+      onDraftReset: (nextDraft) => {
+        setDraft(nextDraft);
+      },
+      onSaveSuccess: () => {
+        toastRef.current('Project brief saved', { tone: 'success', duration: 2000 });
+      },
+      onSaveError: (e, { isConflict }) => {
+        toastRef.current(isConflict ? 'Version conflict detected' : 'Failed to save brief to server', {
+          description: e?.message || 'Could not save brief changes.',
+          tone: 'error',
+        });
+      },
+    });
+  }
+
+  useEffect(() => {
+    saverRef.current?.syncExternalProject(project);
+  }, [project]);
+
+  useEffect(() => {
+    return () => saverRef.current?.dispose();
+  }, []);
 
   const generated = project.briefBase?.fields || buildBrief(project);
-
-  // Sync if user regenerated brief externally
-  useEffect(() => {
-    setDraft(effectiveBrief(project));
-    setSaveState('saved');
-  }, [project.briefBase]); // eslint-disable-line react-hooks/exhaustive-deps
+  const { saveState, error, conflictError } = saveUi;
 
   // Notion / Linear active section scroll-spy
   useEffect(() => {
@@ -70,74 +106,65 @@ function BriefEditor({ project }) {
     return () => observer.disconnect();
   }, []);
 
-  async function persistDraft(nextDraft, silent = false) {
-    const overrides = {};
-    Object.keys(nextDraft).forEach((k) => {
-      if (k !== 'name' && nextDraft[k] !== generated[k]) overrides[k] = nextDraft[k];
-    });
-    const nextName = nextDraft.name.trim() || project.name;
-    try {
-      const res = await api.updateProjectRemote(project.id, {
-        name: nextName,
-        briefOverrides: overrides,
-      });
-      if (res?.project) replaceProject(res.project);
-      setSaveState('saved');
-      if (!silent) {
-        toast('Project brief saved', { tone: 'success', duration: 2000 });
-      }
-    } catch (e) {
-      updateProject(project.id, (p) => ({
-        ...p,
-        name: nextName,
-        briefOverrides: overrides,
-      }));
-      setSaveState('dirty');
-      if (!silent) {
-        toast('Failed to save brief to server', { description: e.message, tone: 'error' });
-      }
-    }
-  }
-
   function handleFieldChange(k, v) {
     const next = { ...draft, [k]: v };
     setDraft(next);
-    if (settings.autoSaveBrief !== false) {
-      setSaveState('saving');
-      clearTimeout(autoTimer.current);
-      autoTimer.current = setTimeout(() => {
-        persistDraft(next, true);
-      }, 650);
-    } else {
-      setSaveState('dirty');
-    }
+    saverRef.current.updateDraft(next, { autoSave: settings.autoSaveBrief !== false });
   }
 
-  useEffect(() => () => clearTimeout(autoTimer.current), []);
+  async function persistManual() {
+    await saverRef.current.flush({ silent: false });
+  }
+
+  async function reloadLatest() {
+    setBusy(true);
+    try {
+      const fresh = await refreshProject(project.id);
+      if (fresh) {
+        saverRef.current.syncExternalProject(fresh, { forceReset: true });
+        toast('Reloaded latest project brief', { tone: 'info' });
+      }
+    } catch (e) {
+      setSaveUi((prev) => ({ ...prev, error: e?.message || 'Failed to reload latest project.' }));
+      toast('Could not reload project', { description: e.message, tone: 'error' });
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function regenerate() {
     if (!window.confirm('Regenerate from confirmed requirements? Your manual edits to this brief will be replaced.')) {
       return;
     }
+    const currentProj = saverRef.current.getSnapshot().project || project;
     setBusy(true);
-    setError('');
+    setSaveUi((prev) => ({ ...prev, error: '', conflictError: false }));
     try {
-      const { data, source } = await api.generateBrief({ project });
+      const { data } = await api.generateBrief({
+        projectId: currentProj.id,
+        project: currentProj,
+        expectedVersion: currentProj.version,
+      });
       if (data.project) {
         replaceProject(data.project);
-      } else {
-        updateProject(project.id, (p) => ({
-          ...p,
-          briefOverrides: {},
-          briefBase: { fields: { ...data.fields, name: p.name }, source },
-        }));
+        saverRef.current.syncExternalProject(data.project, { forceReset: true });
       }
       toast('Brief regenerated from confirmed requirements', { tone: 'success' });
     } catch (e) {
-      setError(e.message);
-      toast('Could not regenerate brief', { description: e.message, tone: 'error' });
+      const isConflict = e?.status === 409 || e?.code === 'VERSION_CONFLICT';
+      setSaveUi((prev) => ({
+        ...prev,
+        saveState: 'error',
+        error: e?.message || 'Could not regenerate brief.',
+        conflictError: isConflict,
+      }));
+      toast(isConflict ? 'Version conflict detected' : 'Could not regenerate brief', {
+        description: e.message,
+        tone: 'error',
+      });
+    } finally {
+      setBusy(false);
     }
-    setBusy(false);
   }
 
   function downloadMarkdown() {
@@ -152,6 +179,35 @@ function BriefEditor({ project }) {
     a.click();
     URL.revokeObjectURL(url);
     toast('Downloaded Markdown brief (.md)', { tone: 'success' });
+  }
+
+  async function handleExportPdf() {
+    if (exportingPdf) return;
+    setExportingPdf(true);
+    try {
+      const briefOverrides = {};
+      Object.keys(draft).forEach((k) => {
+        if (k !== 'name' && draft[k] !== generated[k]) briefOverrides[k] = draft[k];
+      });
+      const snapshot = {
+        ...project,
+        name: draft.name.trim() || project.name,
+        briefOverrides,
+      };
+      const { exportProjectPdf } = await import('../utils/pdfExport');
+      const { filename, pageCount } = exportProjectPdf(snapshot);
+      toast(`Exported ${filename}`, {
+        description: `${pageCount} page(s) ready for client sharing.`,
+        tone: 'success',
+      });
+    } catch (e) {
+      toast('Failed to export PDF', {
+        description: e?.message || 'Could not generate project PDF.',
+        tone: 'error',
+      });
+    } finally {
+      setExportingPdf(false);
+    }
   }
 
   const checklistLines = buildChecklist(project)
@@ -180,12 +236,12 @@ function BriefEditor({ project }) {
             <>
               <button
                 type="button"
-                onClick={() => persistDraft(draft, false)}
-                disabled={saveState === 'saved'}
+                onClick={persistManual}
+                disabled={saveState === 'saved' || saveState === 'saving' || busy}
                 className="btn-primary btn-sm !py-2"
               >
                 <Save className="h-3.5 w-3.5" />
-                Save
+                {saveState === 'saving' ? 'Saving…' : 'Save'}
               </button>
               <CopyButton
                 text={() => briefToText(draft)}
@@ -196,6 +252,19 @@ function BriefEditor({ project }) {
               <button type="button" onClick={downloadMarkdown} className="btn-secondary btn-sm !py-2">
                 <Download className="h-3.5 w-3.5 text-[#FF5266]" />
                 Download .md
+              </button>
+              <button
+                type="button"
+                onClick={handleExportPdf}
+                disabled={exportingPdf}
+                className="btn-secondary btn-sm !py-2"
+              >
+                {exportingPdf ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-[#FF5266]" />
+                ) : (
+                  <FileDown className="h-3.5 w-3.5 text-[#FF5266]" />
+                )}
+                {exportingPdf ? 'Exporting PDF…' : 'Export PDF'}
               </button>
               <button type="button" onClick={() => window.print()} className="btn-secondary btn-sm !py-2">
                 <Printer className="h-3.5 w-3.5" />
@@ -214,6 +283,8 @@ function BriefEditor({ project }) {
                   <Loader2 className="h-3 w-3 animate-spin text-[#F4B544]" />
                   <span className="text-[#F4B544]">Autosaving...</span>
                 </>
+              ) : saveState === 'error' ? (
+                <span className="text-[#FF5266]">Save failed</span>
               ) : saveState === 'dirty' ? (
                 <span className="text-[#F4B544]">Unsaved edits</span>
               ) : (
@@ -223,7 +294,7 @@ function BriefEditor({ project }) {
                 </>
               )}
             </span>
-            <button type="button" onClick={regenerate} disabled={busy} className="btn-ghost btn-sm">
+            <button type="button" onClick={regenerate} disabled={busy || saveState === 'saving'} className="btn-ghost btn-sm">
               {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
               Regenerate from scope
             </button>
@@ -232,9 +303,19 @@ function BriefEditor({ project }) {
 
         {project.source === 'mock' && <MockNotice reason={project.fallbackReason} what="brief source" />}
         {error && (
-          <p role="alert" className="rounded-xl border border-[#F21D36]/40 bg-[#F21D36]/10 px-4 py-3 text-xs text-[#FF5266]">
-            {error}
-          </p>
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#F21D36]/40 bg-[#F21D36]/10 px-4 py-3 text-xs text-[#FF5266]">
+            <span>{error}</span>
+            {conflictError && (
+              <button
+                type="button"
+                className="btn-secondary btn-sm !py-1"
+                disabled={busy}
+                onClick={reloadLatest}
+              >
+                Reload latest
+              </button>
+            )}
+          </div>
         )}
       </div>
 

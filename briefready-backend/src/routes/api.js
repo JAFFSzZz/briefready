@@ -13,6 +13,16 @@ import {
   validateProjectPayload,
 } from '../validation/schemas.js';
 import { requireAuth, requireCsrf } from '../middleware/auth.js';
+import { parseExpectedVersion } from '../repositories/projectRepo.js';
+import { AppError } from '../utils/errors.js';
+
+function getExpectedVersion(req, payloadProject = null) {
+  if (req.body?.expectedVersion !== undefined) return req.body.expectedVersion;
+  if (req.body?.version !== undefined) return req.body.version;
+  if (payloadProject?.version !== undefined) return payloadProject.version;
+  if (req.headers?.['if-match'] !== undefined) return req.headers['if-match'];
+  return undefined;
+}
 
 export function createApiRouter({ config, db, projectRepo, llmCall, clientFactory } = {}) {
   const router = Router();
@@ -36,15 +46,26 @@ export function createApiRouter({ config, db, projectRepo, llmCall, clientFactor
   // All scope, analysis, brief, and reply endpoints require an authenticated session + CSRF token
   router.use(requireAuth, requireCsrf);
 
-  async function resolveAuthoritativeProject(req, payloadProject) {
+  async function resolveAuthoritativeProject(req, payloadProject, minRole = 'viewer') {
     const targetId = req.body?.projectId || payloadProject?.id;
     if (!projectRepo || !targetId) return { project: payloadProject, persisted: false };
+
+    const isExplicitStateless = req.body?.stateless === true;
+    const isPersistedRef =
+      !isExplicitStateless &&
+      (Boolean(req.body?.projectId) ||
+        req.body?.expectedVersion !== undefined ||
+        req.body?.version !== undefined ||
+        payloadProject?.version !== undefined ||
+        req.headers?.['if-match'] !== undefined ||
+        (typeof targetId === 'string' && /^proj_[0-9a-f]{8}-[0-9a-f]{4}-/i.test(targetId)));
+
     try {
-      const owned = await projectRepo.getByIdForOwner(targetId, req.user.id);
-      return { project: owned, persisted: true };
+      const authorized = await projectRepo.getByIdForUser(targetId, req.user.id, minRole);
+      return { project: authorized, persisted: true };
     } catch (err) {
-      // Allow stateless validation/brief only if projectId is not stored in DB at all
-      if (err.code === 'PROJECT_NOT_FOUND' && payloadProject && !req.body?.projectId) {
+      // Allow stateless execution only when payload is genuinely stateless (not a deleted persisted project)
+      if (err.code === 'PROJECT_NOT_FOUND' && payloadProject && !isPersistedRef) {
         return { project: payloadProject, persisted: false };
       }
       throw err;
@@ -57,7 +78,7 @@ export function createApiRouter({ config, db, projectRepo, llmCall, clientFactor
       const result = await analyzeRequestService(input, deps);
 
       if (req.body?.persist && projectRepo) {
-        const created = await projectRepo.createForOwner(req.user.id, {
+        const created = await projectRepo.createForOwner(req.user, {
           name: input.name,
           category: input.category,
           text: input.text,
@@ -80,16 +101,18 @@ export function createApiRouter({ config, db, projectRepo, llmCall, clientFactor
   router.post('/validate-scope', async (req, res, next) => {
     try {
       const rawProject = validateProjectPayload(req.body);
-      const { project, persisted } = await resolveAuthoritativeProject(req, rawProject);
-      const result = validateScopeService(project, deps);
+      const { project, persisted } = await resolveAuthoritativeProject(req, rawProject, 'editor');
 
       if (persisted && projectRepo) {
-        const updated = await projectRepo.updateMetadataForOwner(project.id, req.user.id, {
-          scopeCheck: { ...result, source: result.source },
+        const expectedVersion = getExpectedVersion(req, rawProject);
+        const { result, project: updated } = await projectRepo.saveScopeCheckForUser(project.id, req.user, {
+          expectedVersion,
+          compute: (authProject) => validateScopeService(authProject, deps),
         });
         return res.json({ ...result, project: updated });
       }
 
+      const result = validateScopeService(project, deps);
       return res.json(result);
     } catch (err) {
       return next(err);
@@ -99,13 +122,27 @@ export function createApiRouter({ config, db, projectRepo, llmCall, clientFactor
   router.post('/generate-brief', async (req, res, next) => {
     try {
       const rawProject = validateProjectPayload(req.body);
-      const { project, persisted } = await resolveAuthoritativeProject(req, rawProject);
+      const { project, persisted } = await resolveAuthoritativeProject(req, rawProject, 'editor');
+
+      if (persisted && projectRepo) {
+        const expectedVersion = parseExpectedVersion(getExpectedVersion(req, rawProject));
+        if (Number(project.version) !== expectedVersion) {
+          throw new AppError(
+            409,
+            'VERSION_CONFLICT',
+            `Project was modified concurrently (expected version ${expectedVersion}, current version ${project.version}). Reload the latest project state and retry.`
+          );
+        }
+      }
+
       const result = await generateBriefService(project, deps);
 
       if (persisted && projectRepo) {
-        const updated = await projectRepo.updateMetadataForOwner(project.id, req.user.id, {
+        const expectedVersion = getExpectedVersion(req, rawProject);
+        const updated = await projectRepo.updateMetadataForUser(project.id, req.user, {
           briefBase: { fields: { ...result.fields, name: project.name }, source: result.source },
           briefOverrides: {},
+          expectedVersion,
         });
         return res.json({ ...result, project: updated });
       }
@@ -119,19 +156,35 @@ export function createApiRouter({ config, db, projectRepo, llmCall, clientFactor
   router.post('/process-reply', async (req, res, next) => {
     try {
       const input = validateProcessReplyRequest(req.body);
-      const { project, persisted } = await resolveAuthoritativeProject(req, input.project);
+      const { project, persisted } = await resolveAuthoritativeProject(req, input.project, 'editor');
+
+      if (persisted && projectRepo) {
+        const expectedVersion = parseExpectedVersion(getExpectedVersion(req, input.project));
+        if (Number(project.version) !== expectedVersion) {
+          throw new AppError(
+            409,
+            'VERSION_CONFLICT',
+            `Project was modified concurrently (expected version ${expectedVersion}, current version ${project.version}). Reload the latest project state and retry.`
+          );
+        }
+      }
+
       const messageId = persisted ? `msg_${project.messages.length + 1}` : input.messageId;
       const result = await processReplyService({ ...input, project, messageId }, deps);
 
       if (persisted && projectRepo) {
-        const updated = await projectRepo.saveReplyAndProposalsForOwner(project.id, req.user.id, {
-          messageId,
-          text: input.text,
-          proposals: result.proposals,
-          unmatched: result.unmatched,
-          source: result.source,
-        });
-        return res.json({ ...result, messageId, project: updated });
+        const { project: updated, messageId: savedMessageId } = await projectRepo.saveReplyAndProposalsForUser(
+          project.id,
+          req.user,
+          {
+            text: input.text,
+            proposals: result.proposals,
+            unmatched: result.unmatched,
+            source: result.source,
+            expectedVersion: getExpectedVersion(req, input.project),
+          }
+        );
+        return res.json({ ...result, messageId: savedMessageId, project: updated });
       }
 
       return res.json(result);
@@ -143,42 +196,23 @@ export function createApiRouter({ config, db, projectRepo, llmCall, clientFactor
   router.post('/apply-updates', async (req, res, next) => {
     try {
       const input = validateApplyUpdatesRequest(req.body);
-      const { project, persisted } = await resolveAuthoritativeProject(req, input.project);
-
-      const proposal = persisted
-        ? project.proposals.find((p) => p.id === input.proposal.id) || input.proposal
-        : input.proposal;
-
-      const result = applyUpdatesService({ ...input, project, proposal }, deps);
+      const { project, persisted } = await resolveAuthoritativeProject(req, input.project, 'owner');
 
       if (persisted && projectRepo) {
-        const prevReq = project.requirements.find((r) => r.id === proposal.reqId);
-        const nextReq =
-          result.requirements.find((r) => r.id === proposal.reqId) ||
-          result.requirements[result.requirements.length - 1];
-        const latestHistory = nextReq?.history?.[nextReq.history.length - 1];
-
-        const updated = await projectRepo.applyApprovedProposalInTx(
+        const applied = await projectRepo.applyApprovedProposalForUser(
           project.id,
-          req.user.id,
-          proposal.id,
-          result.requirements,
-          latestHistory
-            ? {
-                reqId: nextReq.id,
-                event: latestHistory.event,
-                oldValue: prevReq ? prevReq.value : null,
-                newValue: latestHistory.newValue,
-                sourceMessageId: latestHistory.sourceMessageId,
-                quote: latestHistory.quote,
-                proposedBy: latestHistory.proposedBy,
-                superseded: latestHistory.superseded,
-              }
-            : null
+          req.user,
+          input.proposal.id,
+          {
+            approved: input.approved,
+            clientDecision: input.proposal?.decision,
+            expectedVersion: getExpectedVersion(req, input.project),
+          }
         );
-        return res.json({ ...result, project: updated });
+        return res.json({ ...applied });
       }
 
+      const result = applyUpdatesService({ ...input, project }, deps);
       return res.json(result);
     } catch (err) {
       return next(err);

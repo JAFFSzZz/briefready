@@ -15,8 +15,10 @@ export default function HistoryList({ items, showName = false }) {
               {formatDateTime(h.timestamp)} ·{' '}
               {h.actor === 'user'
                 ? h.proposedBy
-                  ? `applied by user (proposed by ${h.proposedBy})`
-                  : 'user edit'
+                  ? `applied by ${h.actorName || 'user'} (proposed by ${h.proposedBy})`
+                  : h.actorName
+                    ? `edited by ${h.actorName}`
+                    : 'user edit'
                 : h.actor}
             </span>
           </p>

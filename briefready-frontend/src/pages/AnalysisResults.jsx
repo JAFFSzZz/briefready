@@ -31,7 +31,7 @@ import NoProject from '../components/NoProject';
 import { useProjects } from '../hooks/ProjectsContext';
 import { useToast } from '../hooks/ToastContext';
 import * as api from '../services/api';
-import { computeReadiness, openQuestions, projectStats, updateRequirementManual } from '../utils/project';
+import { computeReadiness, openQuestions, projectStats } from '../utils/project';
 import { cx } from '../utils/helpers';
 
 const FILTERS = [
@@ -69,7 +69,7 @@ const PRIORITY_TONE = {
 export default function AnalysisResults() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { projects, activeProject, settings, setActiveId, updateProject, replaceProject } = useProjects();
+  const { projects, activeProject, settings, setActiveId, replaceProject } = useProjects();
   const { toast } = useToast();
   const project = id ? projects.find((p) => p.id === id) : activeProject;
 
@@ -186,11 +186,18 @@ export default function AnalysisResults() {
 
   const save = async (rid, changes) => {
     try {
-      const res = await api.updateRequirementRemote(project.id, rid, changes);
+      const res = await api.updateRequirementRemote(project.id, rid, {
+        ...changes,
+        expectedVersion: project.version,
+      });
       if (res?.project) replaceProject(res.project);
     } catch (e) {
-      updateProject(project.id, (p) => updateRequirementManual(p, rid, changes));
-      toast('Could not sync requirement edit to server', { description: e.message, tone: 'warning' });
+      const isConflict = e?.status === 409 || e?.code === 'VERSION_CONFLICT';
+      toast(isConflict ? 'Version conflict detected' : 'Failed to save requirement edit', {
+        description: e.message,
+        tone: 'error',
+      });
+      throw e;
     }
   };
   const questionsText = () => questions.map((q, i) => `${i + 1}. ${q.text}`).join('\n');

@@ -1,4 +1,4 @@
-import { uid, nowISO } from './helpers';
+import { uid, nowISO } from './helpers.js';
 
 export const OPEN = ['missing', 'unclear', 'proposed', 'deferred', 'conflict'];
 const PRIORITY_ORDER = { high: 0, medium: 1, low: 2 };
@@ -115,21 +115,101 @@ export function allHistory(project) {
     .sort((a, b) => (a.timestamp < b.timestamp ? 1 : -1));
 }
 
+function isCriticalUnresolvedRequirement(r) {
+  if (!r || r.scope === 'excluded') return false;
+  if (!['missing', 'unclear', 'proposed', 'deferred', 'conflict'].includes(r.status)) return false;
+
+  const key = String(r.key || '').toLowerCase();
+  const cat = String(r.category || '').toLowerCase();
+  const name = String(r.name || '').toLowerCase();
+
+  return (
+    cat === 'constraints' ||
+    cat === 'deadline' ||
+    key.includes('budget') ||
+    key.includes('deadline') ||
+    key.includes('payment') ||
+    key.includes('shipping') ||
+    name.includes('budget') ||
+    name.includes('deadline') ||
+    name.includes('payment') ||
+    name.includes('shipping') ||
+    r.priority === 'high'
+  );
+}
+
+/**
+ * Compute scope readiness (5–98) from confirmed coverage vs unresolved scope risk.
+ *
+ * Scoring model:
+ * - Coverage ratio: compares confirmed-included requirements against weighted open/unresolved work
+ *   (unclear=1.0, missing=1.2, proposed=0.9, deferred=0.5, conflict=1.6, pendingProposals=1.0),
+ *   mapping 0..100% resolved coverage into 20..95 points so partial projects do not inflate linearly.
+ * - Critical decision penalty: deducts 5 points (up to -25) for each unresolved critical item
+ *   (budget/constraints, deadline/timeline, payment gateway, shipping, or other high-priority gaps).
+ * - Conflicts: deducts 10 points per conflict and caps readiness at 47 (High Risk) until resolved.
+ * - Unreviewed proposals or >=2 unresolved critical categories cap score at <=65 (never Low Risk).
+ */
 export function computeReadiness(project) {
   if (!project) return { score: 0, riskLabel: 'No Data', riskTone: 'red', summary: 'Run an analysis to calculate readiness.' };
+
+  const reqs = Array.isArray(project.requirements) ? project.requirements : [];
+  const confirmedIncluded = reqs.filter((r) => r.status === 'confirmed' && r.scope === 'included').length;
   const s = projectStats(project);
-  const total = s.confirmed + s.unclear + s.missing + s.deferred + s.conflict;
-  if (!total) return { score: 50, riskLabel: 'Medium Risk', riskTone: 'amber', summary: 'Not enough details yet.' };
-  // Weighted score: confirmed items boost readiness, unclear/missing/conflict reduce it
-  const raw = Math.round(45 + s.confirmed * 10 - s.unclear * 5 - s.missing * 2.5 - s.conflict * 12);
-  const score = Math.max(12, Math.min(98, raw));
-  if (score >= 78 && s.conflict === 0) {
+  const total = confirmedIncluded + s.unclear + s.missing + s.proposed + s.deferred + s.conflict + s.pendingProposals;
+
+  if (!total) {
+    return { score: 50, riskLabel: 'Medium Risk', riskTone: 'amber', summary: 'Not enough details yet.' };
+  }
+
+  const openWeighted =
+    s.unclear * 1.0 +
+    s.missing * 1.2 +
+    s.proposed * 0.9 +
+    s.deferred * 0.5 +
+    s.conflict * 1.6 +
+    s.pendingProposals * 1.0;
+
+  const denominator = confirmedIncluded + openWeighted;
+  const coverageScore = denominator > 0 ? Math.round((confirmedIncluded / denominator) * 75) + 20 : 40;
+
+  const criticalGaps = reqs.filter(isCriticalUnresolvedRequirement).length;
+  const criticalPenalty = Math.min(25, criticalGaps * 5);
+  const conflictPenalty = s.conflict * 10;
+
+  let score = coverageScore - criticalPenalty - conflictPenalty;
+
+  if (s.conflict > 0) {
+    score = Math.min(score, 47);
+  } else if (criticalGaps >= 2 || s.pendingProposals > 0) {
+    score = Math.min(score, 65);
+  } else if (criticalGaps === 1 || s.deferred > 0) {
+    score = Math.min(score, 76);
+  }
+
+  score = Math.max(5, Math.min(98, Math.round(score)));
+
+  if (score >= 78 && s.conflict === 0 && s.pendingProposals === 0 && criticalGaps === 0) {
     return { score, riskLabel: 'Low Risk', riskTone: 'green', summary: 'Scope is well-defined and nearly ready.' };
   }
-  if (score >= 48) {
-    return { score, riskLabel: 'Medium Risk', riskTone: 'amber', summary: 'Some critical details are missing.' };
+  if (score >= 48 && s.conflict === 0) {
+    return {
+      score,
+      riskLabel: 'Medium Risk',
+      riskTone: 'amber',
+      summary: criticalGaps > 0
+        ? 'Critical business or timeline decisions remain unresolved.'
+        : 'Some scope details need clarification.',
+    };
   }
-  return { score, riskLabel: 'High Risk', riskTone: 'red', summary: 'Major scope decisions must be confirmed.' };
+  return {
+    score,
+    riskLabel: 'High Risk',
+    riskTone: 'red',
+    summary: s.conflict > 0
+      ? 'Conflicting statements must be resolved before building.'
+      : 'Major scope, budget, or delivery decisions must be confirmed.',
+  };
 }
 
 export function extractCriticalRisks(project) {

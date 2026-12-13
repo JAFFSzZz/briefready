@@ -95,6 +95,19 @@ export function ProjectsProvider({ children }) {
     });
   }, []);
 
+  const refreshProject = useCallback(
+    async (id) => {
+      if (!id) return null;
+      const res = await api.getProjectRemote(id);
+      if (res?.project) {
+        replaceProject(res.project);
+        return res.project;
+      }
+      return null;
+    },
+    [replaceProject]
+  );
+
   const addProject = useCallback(async (p, { alreadyPersisted = false } = {}) => {
     if (alreadyPersisted) {
       setProjects((prev) => [p, ...prev]);
@@ -112,16 +125,23 @@ export function ProjectsProvider({ children }) {
     setProjects((prev) => prev.map((p) => (p.id === id ? { ...fn(p), updatedAt: nowISO() } : p)));
   }, []);
 
-  const deleteProject = useCallback(async (id) => {
-    await api.deleteProjectRemote(id);
-    setProjects((prev) => prev.filter((p) => p.id !== id));
-    setActiveId((cur) => (cur === id ? null : cur));
-  }, []);
+  const deleteProject = useCallback(
+    async (id, expectedVersion) => {
+      const target = projects.find((p) => p.id === id);
+      const ver = expectedVersion ?? target?.version;
+      await api.deleteProjectRemote(id, ver);
+      setProjects((prev) => prev.filter((p) => p.id !== id));
+      setActiveId((cur) => (cur === id ? null : cur));
+    },
+    [projects]
+  );
 
   const clearProjects = useCallback(async () => {
-    await Promise.all(projects.map((p) => api.deleteProjectRemote(p.id)));
-    setProjects([]);
-    setActiveId(null);
+    const owned = projects.filter((p) => !p.currentUserRole || p.currentUserRole === 'owner');
+    await Promise.all(owned.map((p) => api.deleteProjectRemote(p.id, p.version)));
+    const deletedIds = new Set(owned.map((p) => p.id));
+    setProjects((prev) => prev.filter((p) => !deletedIds.has(p.id)));
+    setActiveId((cur) => (cur && deletedIds.has(cur) ? null : cur));
   }, [projects]);
 
   const resetEverything = useCallback(async () => {
@@ -170,6 +190,7 @@ export function ProjectsProvider({ children }) {
       activeProject,
       setActiveId,
       replaceProject,
+      refreshProject,
       addProject,
       updateProject,
       deleteProject,
@@ -189,6 +210,7 @@ export function ProjectsProvider({ children }) {
       refreshProjects,
       activeProject,
       replaceProject,
+      refreshProject,
       addProject,
       updateProject,
       deleteProject,

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ChevronDown, ChevronUp, Crosshair, History, Pencil, Save, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, Crosshair, History, Loader2, Pencil, Save, X } from 'lucide-react';
 import { StatusBadge, ScopeBadge } from './StatusBadge';
 import EvidenceQuote from './EvidenceQuote';
 import HistoryList from './HistoryList';
@@ -9,6 +9,7 @@ import { cx } from '../utils/helpers';
 
 export default function RequirementCard({ req, selected, onSave, onLocate, compact = false }) {
   const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [expanded, setExpanded] = useState(!compact);
   const [showHistory, setShowHistory] = useState(false);
   const [draft, setDraft] = useState({ name: req.name, value: req.value, status: req.status });
@@ -22,17 +23,26 @@ export default function RequirementCard({ req, selected, onSave, onLocate, compa
     setExpanded(true);
   }
 
-  function save() {
-    onSave(req.id, {
-      name: draft.name.trim() || req.name,
-      value: draft.value,
-      status: draft.status,
-    });
-    setEditing(false);
-    toast(`Updated "${draft.name.trim() || req.name}"`, {
-      description: 'Previous value preserved in requirement history.',
-      tone: 'success',
-    });
+  async function save() {
+    if (saving) return;
+    const nextName = draft.name.trim() || req.name;
+    setSaving(true);
+    try {
+      await onSave(req.id, {
+        name: nextName,
+        value: draft.value,
+        status: draft.status,
+      });
+      setEditing(false);
+      toast(`Updated "${nextName}"`, {
+        description: 'Previous value preserved in requirement history.',
+        tone: 'success',
+      });
+    } catch {
+      // Keep editor open with user draft preserved; caller displays the failure toast.
+    } finally {
+      setSaving(false);
+    }
   }
 
   const statusChrome =
@@ -100,6 +110,7 @@ export default function RequirementCard({ req, selected, onSave, onLocate, compa
               className="input"
               value={draft.name}
               onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+              disabled={saving}
             />
           </div>
           <div>
@@ -109,6 +120,7 @@ export default function RequirementCard({ req, selected, onSave, onLocate, compa
               value={draft.value}
               onChange={(e) => setDraft({ ...draft, value: e.target.value })}
               placeholder="Extracted value or clarified detail"
+              disabled={saving}
             />
           </div>
           <div>
@@ -117,6 +129,7 @@ export default function RequirementCard({ req, selected, onSave, onLocate, compa
               className="input"
               value={draft.status}
               onChange={(e) => setDraft({ ...draft, status: e.target.value })}
+              disabled={saving}
             >
               {['confirmed', 'unclear', 'missing', 'proposed', 'deferred', 'conflict'].map((s) => (
                 <option key={s} value={s}>
@@ -129,11 +142,11 @@ export default function RequirementCard({ req, selected, onSave, onLocate, compa
             Recorded as a manual user edit. The previous value stays preserved in history.
           </p>
           <div className="flex gap-2">
-            <button type="button" onClick={save} className="btn-primary btn-sm">
-              <Save className="h-3.5 w-3.5" />
-              Save changes
+            <button type="button" onClick={save} disabled={saving} className="btn-primary btn-sm">
+              {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+              {saving ? 'Saving…' : 'Save changes'}
             </button>
-            <button type="button" onClick={() => setEditing(false)} className="btn-secondary btn-sm">
+            <button type="button" onClick={() => setEditing(false)} disabled={saving} className="btn-secondary btn-sm">
               <X className="h-3.5 w-3.5" />
               Cancel
             </button>

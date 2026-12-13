@@ -181,7 +181,20 @@ export function buildDeterministicBrief(project) {
     pages: joinLines(byCat('Pages').map((r) => `- ${r.value || r.name}`)),
     features: joinLines(byCat('Features').map((r) => `- ${r.name}${r.value && r.value !== r.name ? `: ${r.value}` : ''}`)),
     content: joinLines([...byCat('Content'), ...byCat('Assets')].map((r) => `- ${r.name}: ${r.value || 'Confirmed'}`)),
-    constraints: joinLines([...byCat('Constraints'), ...byCat('Dependencies')].map((r) => `- ${r.name}: ${r.value}`)),
+    constraints: joinLines([
+      ...[...byCat('Constraints'), ...byCat('Dependencies')].map((r) => `- ${r.name}: ${r.value}`),
+      ...open
+        .filter(
+          (r) =>
+            r.scope !== 'excluded' &&
+            (r.category === 'Constraints' || r.category === 'Dependencies' || r.key === 'budget') &&
+            String(r.value || '').trim()
+        )
+        .map((r) => {
+          const tag = r.status === 'conflict' ? 'conflicting — needs clarification' : 'pending confirmation';
+          return `- ${r.name}: ${String(r.value).trim()} (${tag})`;
+        }),
+    ]),
     deadline: byCat('Deadline')[0]?.value || byKey('deadline')[0]?.value || TBC,
     responsibilities: joinLines(
       [...byCat('Responsibilities'), ...byCat('Content'), ...byCat('Assets')].map(

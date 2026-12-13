@@ -27,7 +27,7 @@ import { useProjects } from '../hooks/ProjectsContext';
 import { useToast } from '../hooks/ToastContext';
 import * as api from '../services/api';
 import { SAMPLE_REPLY } from '../data/samples';
-import { OPEN, allHistory, openQuestions, rejectProposalLog } from '../utils/project';
+import { OPEN, allHistory, openQuestions } from '../utils/project';
 import { buildBrief } from '../utils/brief';
 import { cx, formatDateTime, nowISO } from '../utils/helpers';
 
@@ -64,7 +64,13 @@ export default function ClientReplies() {
     setLoading(true);
     try {
       const messageId = `msg_${project.messages.length + 1}`;
-      const { data, source, fallbackReason } = await api.processReply({ project, text, messageId });
+      const { data, source, fallbackReason } = await api.processReply({
+        projectId: project.id,
+        project,
+        text,
+        messageId,
+        expectedVersion: project.version,
+      });
       if (data.project) {
         replaceProject(data.project);
       } else {
@@ -102,9 +108,11 @@ export default function ClientReplies() {
     setError('');
     try {
       const { data } = await api.applyUpdates({
+        projectId: project.id,
         project,
         proposal: { ...proposal, decision: 'accepted' },
         approved: true,
+        expectedVersion: project.version,
       });
       if (data.project) {
         replaceProject(data.project);
@@ -135,17 +143,15 @@ export default function ClientReplies() {
     setBusyId(proposal.id);
     setError('');
     try {
-      const res = await api.rejectProposalRemote(project.id, proposal.id);
+      const res = await api.rejectProposalRemote(project.id, proposal.id, project.version);
       if (res?.project) replaceProject(res.project);
       toast(`Rejected proposal for "${proposal.reqName}"`, { tone: 'info' });
     } catch (e) {
-      updateProject(project.id, (p) => ({
-        ...rejectProposalLog(p, proposal),
-        proposals: p.proposals.map((x) =>
-          x.id === proposal.id ? { ...x, decision: 'rejected', decidedAt: nowISO() } : x
-        ),
-      }));
-      toast(`Rejected proposal locally (${e.message})`, { tone: 'warning' });
+      setError(e.message);
+      toast(e?.status === 409 ? 'Version conflict detected' : 'Failed to reject proposal', {
+        description: e.message,
+        tone: 'error',
+      });
     }
     setBusyId(null);
   }
@@ -382,9 +388,11 @@ export default function ClientReplies() {
               for (const prop of selectedForMsg) {
                 setBusyId(prop.id);
                 const { data } = await api.applyUpdates({
+                  projectId: latestProj.id,
                   project: latestProj,
                   proposal: { ...prop, decision: 'accepted' },
                   approved: true,
+                  expectedVersion: latestProj.version,
                 });
                 if (data.project) {
                   latestProj = data.project;

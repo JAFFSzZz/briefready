@@ -16,30 +16,137 @@ export const BRIEF_FIELDS = [
   ['excluded', 'Explicitly excluded work'],
 ];
 
-const confirmedIn = (p) => p.requirements.filter((r) => r.status === 'confirmed' && r.scope === 'included');
+const confirmedIn = (p) =>
+  (p?.requirements || []).filter((r) => r.status === 'confirmed' && r.scope === 'included');
+
+const norm = (val) => String(val || '').trim().toLowerCase();
+
+function formatRequirementLine(r) {
+  const name = String(r?.name || r?.key || 'Requirement').trim();
+  const value = String(r?.value || '').trim();
+  if (!value || value.toLowerCase() === name.toLowerCase()) {
+    return `- ${name}`;
+  }
+  return `- ${name}: ${value}`;
+}
+
+function classifyConfirmedSection(r) {
+  const cat = norm(r?.category);
+  const key = norm(r?.key);
+
+  if (cat === 'deliverables' || cat === 'pages' || key === 'deliverable' || key === 'deliverables' || key === 'pages') {
+    return 'deliverables';
+  }
+  if (cat === 'constraints' || cat === 'dependencies' || key === 'budget' || key.startsWith('constraint')) {
+    return 'constraints';
+  }
+  if (cat === 'deadline' || key === 'deadline') {
+    return 'deadline';
+  }
+  if (
+    cat === 'responsibilities' ||
+    cat === 'content' ||
+    cat === 'assets' ||
+    ['content', 'responsibilities', 'brand_logo', 'hosting'].includes(key) ||
+    key.startsWith('responsibilities:')
+  ) {
+    return 'responsibilities';
+  }
+  if (cat === 'milestones' || key === 'milestones') {
+    return 'milestones';
+  }
+  if (cat === 'acceptance criteria' || cat === 'acceptance' || key === 'acceptance') {
+    return 'acceptance';
+  }
+  // Features, Design & style, Scope, or any custom category fall under required features so nothing confirmed is lost
+  return 'features';
+}
 
 export function buildBrief(p) {
   const conf = confirmedIn(p);
-  const by = (key) => conf.filter((r) => r.key === key);
-  const deliverable = by('deliverable')[0];
+  const buckets = {
+    deliverables: [],
+    features: [],
+    constraints: [],
+    deadline: [],
+    responsibilities: [],
+    milestones: [],
+    acceptance: [],
+  };
+
+  conf.forEach((r) => {
+    const section = classifyConfirmedSection(r);
+    buckets[section].push(r);
+  });
+
+  const deliverableSummary = buckets.deliverables[0] || conf[0] || null;
+  const projectName = p?.name || 'Untitled Project';
+
   const pending = [
-    ...p.requirements.filter((r) => ['missing', 'unclear', 'proposed', 'deferred', 'conflict'].includes(r.status)).map((r) => `- ${r.name}${r.status === 'conflict' ? ' (conflict)' : r.status === 'deferred' ? ' (deferred)' : r.status === 'proposed' ? ' (proposed — needs approval)' : r.value && r.status === 'unclear' ? ` (“${r.value}” needs clarifying)` : ''}`),
-    ...(p.proposals || []).filter((x) => x.decision === 'pending').map((x) => `- Proposed by client reply, awaiting review: ${x.reqName}`),
+    ...(p?.requirements || [])
+      .filter((r) => r.scope !== 'excluded' && ['missing', 'unclear', 'proposed', 'deferred', 'conflict'].includes(r.status))
+      .map((r) => {
+        const tag =
+          r.status === 'conflict'
+            ? ' (conflict)'
+            : r.status === 'deferred'
+              ? ' (deferred)'
+              : r.status === 'proposed'
+                ? ' (proposed — needs approval)'
+                : r.value && r.status === 'unclear'
+                  ? ` (“${r.value}” needs clarifying)`
+                  : '';
+        return `- ${r.name}${tag}`;
+      }),
+    ...(p?.proposals || [])
+      .filter((x) => x.decision === 'pending')
+      .map((x) => `- Proposed by client reply, awaiting review: ${x.reqName}`),
   ];
+
+  const excluded = (p?.requirements || [])
+    .filter((r) => r.scope === 'excluded')
+    .map((r) => {
+      const val = String(r.value || '').trim();
+      if (val && val.toLowerCase() !== 'explicitly excluded by client' && val.toLowerCase() !== norm(r.name)) {
+        return `- ${r.name}: ${val}`;
+      }
+      return `- ${r.name}`;
+    });
+
+  const confirmedConstraintLines = buckets.constraints.map(formatRequirementLine);
+  const provisionalConstraintLines = (p?.requirements || [])
+    .filter(
+      (r) =>
+        r.scope !== 'excluded' &&
+        !(r.status === 'confirmed' && r.scope === 'included') &&
+        classifyConfirmedSection(r) === 'constraints' &&
+        String(r.value || '').trim()
+    )
+    .map((r) => {
+      const base = formatRequirementLine(r);
+      const tag = r.status === 'conflict' ? 'conflicting — needs clarification' : 'pending confirmation';
+      return `${base} (${tag})`;
+    });
+  const allConstraintLines = [...confirmedConstraintLines, ...provisionalConstraintLines];
+
+  const deadlineText = buckets.deadline.length
+    ? buckets.deadline.map((r) => String(r.value || r.name).trim()).filter(Boolean).join('; ') || TBC
+    : TBC;
+
   return {
-    name: p.name,
-    overview: deliverable
-      ? `${p.name}: ${deliverable.value.toLowerCase()} based on the client's request. This brief lists only details the client has confirmed.`
+    name: projectName,
+    overview: deliverableSummary
+      ? `${projectName}: ${(deliverableSummary.value || deliverableSummary.name).toLowerCase()} based strictly on confirmed client requirements.`
       : TBC,
-    deliverables: lines([...by('deliverable'), ...by('pages')].map((r) => `- ${r.value}`)),
-    features: lines(conf.filter((r) => r.category === 'Features').map((r) => `- ${r.name}`)),
-    constraints: lines(conf.filter((r) => r.category === 'Constraints').map((r) => `- ${r.name}: ${r.value}`)),
-    deadline: by('deadline')[0] ? by('deadline')[0].value : TBC,
-    responsibilities: lines(conf.filter((r) => ['content', 'responsibilities'].includes(r.key)).map((r) => `- ${r.name}: ${r.value}`)),
-    milestones: lines(conf.filter((r) => r.key === 'milestones').map((r) => `- ${r.value}`)),
-    acceptance: lines(conf.filter((r) => r.key === 'acceptance').map((r) => `- ${r.value}`)),
+    deliverables: lines(buckets.deliverables.map((r) => (r.value ? `- ${r.value}` : `- ${r.name}`))),
+    features: lines(buckets.features.map(formatRequirementLine)),
+    constraints: lines(allConstraintLines),
+    deadline: deadlineText,
+    responsibilities: lines(buckets.responsibilities.map(formatRequirementLine)),
+    milestones: lines(buckets.milestones.map(formatRequirementLine)),
+    acceptance: lines(buckets.acceptance.map(formatRequirementLine)),
     pending: lines(pending),
-    excluded: lines(p.requirements.filter((r) => r.scope === 'excluded').map((r) => `- ${r.name}`)),
+    excluded: lines(excluded),
   };
 }
 
@@ -56,15 +163,25 @@ export function briefToText(fields) {
 export function buildChecklist(p) {
   const conf = confirmedIn(p);
   const items = [];
+
   conf.forEach((r) => {
-    if (r.key === 'deliverable' || r.key === 'pages') items.push(`Deliver: ${r.value}`);
-    else if (r.category === 'Features') items.push(`Build feature: ${r.name}`);
-    else if (r.key === 'deadline') items.push(`Deliver by: ${r.value}`);
-    else if (r.key === 'content' || r.key === 'responsibilities') items.push(`Responsibility: ${r.value || r.name}`);
-    else if (r.category === 'Constraints') items.push(`Respect constraint: ${r.name} ${r.value}`);
+    const section = classifyConfirmedSection(r);
+    const label = r.value && norm(r.value) !== norm(r.name) ? `${r.name}: ${r.value}` : r.name || r.value;
+    if (section === 'deliverables') items.push(`Deliver: ${r.value || r.name}`);
+    else if (section === 'features') items.push(`Build feature: ${label}`);
+    else if (section === 'deadline') items.push(`Deliver by: ${r.value || r.name}`);
+    else if (section === 'responsibilities') items.push(`Responsibility: ${label}`);
+    else if (section === 'constraints') items.push(`Respect constraint: ${label}`);
+    else if (section === 'milestones') items.push(`Complete milestone: ${r.value || r.name}`);
+    else if (section === 'acceptance') items.push(`Verify acceptance: ${r.value || r.name}`);
   });
-  p.requirements
-    .filter((r) => ['missing', 'unclear', 'proposed', 'deferred', 'conflict'].includes(r.status))
+
+  (p?.requirements || [])
+    .filter((r) => r.scope !== 'excluded' && ['missing', 'unclear', 'proposed', 'deferred', 'conflict'].includes(r.status))
     .forEach((r) => items.push(`Confirm with client: ${r.name}`));
-  return items.length ? `DELIVERABLES CHECKLIST: ${p.name}\n\n${items.map((i) => `[ ] ${i}`).join('\n')}\n` : `DELIVERABLES CHECKLIST: ${p.name}\n\n${TBC}\n`;
+
+  const projectName = p?.name || 'Untitled Project';
+  return items.length
+    ? `DELIVERABLES CHECKLIST: ${projectName}\n\n${items.map((i) => `[ ] ${i}`).join('\n')}\n`
+    : `DELIVERABLES CHECKLIST: ${projectName}\n\n${TBC}\n`;
 }

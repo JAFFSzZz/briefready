@@ -3,6 +3,14 @@ import { AppError } from '../utils/errors.js';
 import { requireAuth, requireCsrf } from '../middleware/auth.js';
 import { VALID_SCOPES, VALID_STATUSES, normalizeCategory } from '../validation/schemas.js';
 
+function getExpectedVersion(req) {
+  if (req.body?.expectedVersion !== undefined) return req.body.expectedVersion;
+  if (req.body?.version !== undefined) return req.body.version;
+  if (req.headers?.['if-match'] !== undefined) return req.headers['if-match'];
+  if (req.query?.version !== undefined) return req.query.version;
+  return undefined;
+}
+
 export function createProjectsRouter({ projectRepo }) {
   const router = Router();
 
@@ -10,7 +18,7 @@ export function createProjectsRouter({ projectRepo }) {
 
   router.get('/', async (req, res, next) => {
     try {
-      const projects = await projectRepo.listByOwner(req.user.id);
+      const projects = await projectRepo.listForUser(req.user.id);
       res.json({ projects });
     } catch (err) {
       next(err);
@@ -23,7 +31,7 @@ export function createProjectsRouter({ projectRepo }) {
       if (!body || typeof body !== 'object') {
         throw new AppError(400, 'INVALID_REQUEST', 'Project payload must be a JSON object.');
       }
-      const project = await projectRepo.createForOwner(req.user.id, body);
+      const project = await projectRepo.createForOwner(req.user, body);
       res.status(201).json({ project });
     } catch (err) {
       next(err);
@@ -32,7 +40,7 @@ export function createProjectsRouter({ projectRepo }) {
 
   router.get('/:id', async (req, res, next) => {
     try {
-      const project = await projectRepo.getByIdForOwner(req.params.id, req.user.id);
+      const project = await projectRepo.getByIdForUser(req.params.id, req.user.id, 'viewer');
       res.json({ project });
     } catch (err) {
       next(err);
@@ -45,11 +53,12 @@ export function createProjectsRouter({ projectRepo }) {
       if (!body || typeof body !== 'object') {
         throw new AppError(400, 'INVALID_REQUEST', 'Patch payload must be a JSON object.');
       }
-      const project = await projectRepo.updateMetadataForOwner(req.params.id, req.user.id, {
+      const project = await projectRepo.updateMetadataForUser(req.params.id, req.user, {
         name: body.name,
         briefBase: body.briefBase,
         briefOverrides: body.briefOverrides,
         scopeCheck: body.scopeCheck,
+        expectedVersion: getExpectedVersion(req),
       });
       res.json({ project });
     } catch (err) {
@@ -59,7 +68,7 @@ export function createProjectsRouter({ projectRepo }) {
 
   router.delete('/:id', async (req, res, next) => {
     try {
-      await projectRepo.deleteForOwner(req.params.id, req.user.id);
+      await projectRepo.deleteForUser(req.params.id, req.user, getExpectedVersion(req));
       res.json({ ok: true });
     } catch (err) {
       next(err);
@@ -88,18 +97,32 @@ export function createProjectsRouter({ projectRepo }) {
         explanation: String(b.explanation || 'Manually added clause confirmed with the client.'),
         question: b.question || null,
         history: Array.isArray(b.history)
-          ? b.history
+          ? b.history.map((h) => ({
+              ...h,
+              actor: h.actor || 'user',
+              actorUserId: req.user.id,
+              actorName: req.user.name,
+              actorEmail: req.user.email,
+            }))
           : [
               {
                 event: scope === 'excluded' ? 'excluded' : 'added',
                 oldValue: null,
                 newValue: String(b.value || ''),
                 actor: 'user',
+                actorUserId: req.user.id,
+                actorName: req.user.name,
+                actorEmail: req.user.email,
                 timestamp: new Date().toISOString(),
               },
             ],
       };
-      const project = await projectRepo.addRequirementForOwner(req.params.id, req.user.id, reqData);
+      const project = await projectRepo.addRequirementForUser(
+        req.params.id,
+        req.user,
+        reqData,
+        getExpectedVersion(req)
+      );
       res.status(201).json({ project });
     } catch (err) {
       next(err);
@@ -115,15 +138,16 @@ export function createProjectsRouter({ projectRepo }) {
       if (b.status !== undefined && !VALID_STATUSES.has(b.status)) {
         throw new AppError(400, 'INVALID_REQUEST', `Invalid requirement status "${b.status}".`);
       }
-      const project = await projectRepo.updateRequirementManualForOwner(
+      const project = await projectRepo.updateRequirementManualForUser(
         req.params.id,
-        req.user.id,
+        req.user,
         req.params.reqId,
         {
           name: b.name,
           value: b.value,
           status: b.status,
-        }
+        },
+        getExpectedVersion(req)
       );
       res.json({ project });
     } catch (err) {
@@ -133,10 +157,11 @@ export function createProjectsRouter({ projectRepo }) {
 
   router.post('/:id/proposals/:proposalId/reject', async (req, res, next) => {
     try {
-      const project = await projectRepo.rejectProposalForOwner(
+      const project = await projectRepo.rejectProposalForUser(
         req.params.id,
-        req.user.id,
-        req.params.proposalId
+        req.user,
+        req.params.proposalId,
+        getExpectedVersion(req)
       );
       res.json({ project });
     } catch (err) {
@@ -146,7 +171,7 @@ export function createProjectsRouter({ projectRepo }) {
 
   router.get('/:id/history', async (req, res, next) => {
     try {
-      const history = await projectRepo.getHistoryForOwner(req.params.id, req.user.id);
+      const history = await projectRepo.getHistoryForUser(req.params.id, req.user);
       res.json({ history });
     } catch (err) {
       next(err);

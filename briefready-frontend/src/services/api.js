@@ -115,7 +115,7 @@ async function callWithOptionalDevMock(path, body, isValid, mockFn) {
     };
   } catch (err) {
     if (err.isBackendHttpError || !config().allowMock) {
-      throw new Error(err.message || 'Backend request failed.');
+      throw err.isBackendHttpError ? err : new Error(err.message || 'Backend request failed.');
     }
     await delay(450);
     return {
@@ -170,15 +170,24 @@ export async function logoutRequest() {
 
 // --- Project Persistence API (PostgreSQL-backed, ownership-enforced) ---
 export const listProjectsRemote = () => request('GET', '/projects');
+export const getProjectRemote = (id) => request('GET', `/projects/${encodeURIComponent(id)}`);
 export const createProjectRemote = (project) => request('POST', '/projects', project);
 export const updateProjectRemote = (id, patch) => request('PATCH', `/projects/${encodeURIComponent(id)}`, patch);
-export const deleteProjectRemote = (id) => request('DELETE', `/projects/${encodeURIComponent(id)}`);
+export const deleteProjectRemote = (id, expectedVersion) =>
+  request(
+    'DELETE',
+    `/projects/${encodeURIComponent(id)}${expectedVersion !== undefined && expectedVersion !== null ? `?version=${encodeURIComponent(expectedVersion)}` : ''}`
+  );
 export const addRequirementRemote = (projectId, requirement) =>
   request('POST', `/projects/${encodeURIComponent(projectId)}/requirements`, requirement);
 export const updateRequirementRemote = (projectId, reqId, changes) =>
   request('PATCH', `/projects/${encodeURIComponent(projectId)}/requirements/${encodeURIComponent(reqId)}`, changes);
-export const rejectProposalRemote = (projectId, proposalId) =>
-  request('POST', `/projects/${encodeURIComponent(projectId)}/proposals/${encodeURIComponent(proposalId)}/reject`, {});
+export const rejectProposalRemote = (projectId, proposalId, expectedVersion) =>
+  request(
+    'POST',
+    `/projects/${encodeURIComponent(projectId)}/proposals/${encodeURIComponent(proposalId)}/reject`,
+    expectedVersion !== undefined ? { expectedVersion } : {}
+  );
 
 // --- Scope & AI Workflow API ---
 export const analyzeRequest = (body) =>

@@ -1,5 +1,54 @@
 import crypto from 'node:crypto';
 import { AppError } from '../utils/errors.js';
+import { validateAndApplyApprovedUpdate } from '../validation/schemas.js';
+
+export const ROLE_RANK = Object.freeze({
+  viewer: 1,
+  editor: 2,
+  owner: 3,
+});
+
+function extractUserId(actorOrId) {
+  return typeof actorOrId === 'string' ? actorOrId : actorOrId?.id || '';
+}
+
+function extractActorMeta(actorOrId) {
+  if (!actorOrId || typeof actorOrId === 'string') {
+    return { id: extractUserId(actorOrId) || null, name: null, email: null };
+  }
+  return {
+    id: actorOrId.id || null,
+    name: actorOrId.name || null,
+    email: actorOrId.email || null,
+  };
+}
+
+export function parseExpectedVersion(rawVersion) {
+  if (rawVersion === undefined || rawVersion === null || rawVersion === '') {
+    throw new AppError(400, 'VERSION_REQUIRED', 'expectedVersion is required for persisted project updates.');
+  }
+  const normalized =
+    typeof rawVersion === 'string'
+      ? rawVersion.trim().replace(/^W\//i, '').replace(/^"(.*)"$/, '$1')
+      : rawVersion;
+  const num = Number(normalized);
+  if (!Number.isInteger(num) || num < 1) {
+    throw new AppError(400, 'INVALID_VERSION', 'expectedVersion must be a positive integer.');
+  }
+  return num;
+}
+
+function assertVersionMatches(row, expectedVersion) {
+  const expected = parseExpectedVersion(expectedVersion);
+  if (Number(row.version) !== expected) {
+    throw new AppError(
+      409,
+      'VERSION_CONFLICT',
+      `Project was modified concurrently (expected version ${expected}, current version ${row.version}). Reload the latest project state and retry.`
+    );
+  }
+  return expected;
+}
 
 function computeProjectStatus(requirements, proposals) {
   const hasConflict = requirements.some((r) => r.status === 'conflict');
@@ -35,6 +84,9 @@ function hydrateProject(row, messages, requirements, proposals, historyRows) {
       sourceMessageId: h.source_message_id,
       quote: h.quote,
       actor: h.actor,
+      actorUserId: h.actor_user_id || null,
+      actorName: h.actor_name || null,
+      actorEmail: h.actor_email || null,
       proposedBy: h.proposed_by,
       superseded: Boolean(h.superseded),
       statusFrom: h.status_from,
@@ -47,6 +99,8 @@ function hydrateProject(row, messages, requirements, proposals, historyRows) {
   return {
     id: row.id,
     ownerId: row.owner_id,
+    version: Number(row.version ?? 1),
+    currentUserRole: row.current_user_role || row.member_role || 'owner',
     name: row.name,
     category: row.category,
     source: row.source,
@@ -105,6 +159,7 @@ function hydrateProject(row, messages, requirements, proposals, historyRows) {
       action: p.action,
       question: p.question || null,
       decision: p.decision,
+      reviewedBy: p.reviewed_by || null,
       source: p.source,
       createdAt: new Date(p.created_at).toISOString(),
       decidedAt: p.reviewed_at ? new Date(p.reviewed_at).toISOString() : undefined,
@@ -113,19 +168,45 @@ function hydrateProject(row, messages, requirements, proposals, historyRows) {
 }
 
 export function createProjectRepo(db) {
-  async function assertOwnedProject(projectId, userId, tx = db) {
-    const res = await tx.query('SELECT * FROM projects WHERE id = $1', [projectId]);
+  /**
+   * Centralized authorization check for all persisted project operations.
+   * Queries `project_members` while preserving backwards compatibility with `projects.owner_id`.
+   * Missing membership NEVER defaults to owner; non-members receive 403 FORBIDDEN.
+   */
+  async function assertProjectRole(projectId, userId, minRole = 'viewer', tx = db, { lock = false } = {}) {
+    if (!ROLE_RANK[minRole]) {
+      throw new AppError(500, 'INTERNAL_ERROR', `Invalid required role "${minRole}".`);
+    }
+    const uid = extractUserId(userId);
+    const res = await tx.query(
+      `SELECT * FROM projects WHERE id = $1${lock ? ' FOR UPDATE' : ''}`,
+      [projectId]
+    );
     const row = res.rows[0];
     if (!row) {
       throw new AppError(404, 'PROJECT_NOT_FOUND', 'Project not found.');
     }
-    if (row.owner_id !== userId) {
-      throw new AppError(403, 'FORBIDDEN', 'You do not have permission to access this project.');
+
+    const memRes = await tx.query(
+      'SELECT role FROM project_members WHERE project_id = $1 AND user_id = $2',
+      [projectId, uid]
+    );
+    const memberRole = memRes.rows[0]?.role || null;
+    const effectiveRole = row.owner_id === uid ? 'owner' : memberRole;
+
+    if (!effectiveRole || ROLE_RANK[effectiveRole] < ROLE_RANK[minRole]) {
+      throw new AppError(403, 'FORBIDDEN', 'You do not have permission to perform this action on this project.');
     }
+
+    return { row: { ...row, current_user_role: effectiveRole }, role: effectiveRole };
+  }
+
+  async function assertOwnedProject(projectId, userId, tx = db) {
+    const { row } = await assertProjectRole(projectId, userId, 'owner', tx);
     return row;
   }
 
-  async function hydrateOne(projectRow, tx = db) {
+  async function hydrateOne(projectRow, tx = db, role = null) {
     const pid = projectRow.id;
     const [msgs, reqs, props, hist] = await Promise.all([
       tx.query('SELECT * FROM project_messages WHERE project_id = $1 ORDER BY created_at ASC, id ASC', [pid]),
@@ -133,27 +214,53 @@ export function createProjectRepo(db) {
       tx.query('SELECT * FROM proposed_updates WHERE project_id = $1 ORDER BY created_at ASC, id ASC', [pid]),
       tx.query('SELECT * FROM change_history WHERE project_id = $1 ORDER BY created_at ASC, id ASC', [pid]),
     ]);
-    return hydrateProject(projectRow, msgs.rows, reqs.rows, props.rows, hist.rows);
+    const rowWithRole = role ? { ...projectRow, current_user_role: role } : projectRow;
+    return hydrateProject(rowWithRole, msgs.rows, reqs.rows, props.rows, hist.rows);
   }
 
-  async function listByOwner(userId) {
-    const projRes = await db.query(
-      'SELECT * FROM projects WHERE owner_id = $1 ORDER BY updated_at DESC, created_at DESC',
-      [userId]
+  async function listForUser(userId) {
+    const uid = extractUserId(userId);
+    const memRes = await db.query(
+      'SELECT project_id, role FROM project_members WHERE user_id = $1',
+      [uid]
     );
+    const roleByProject = new Map(memRes.rows.map((m) => [m.project_id, m.role]));
+    const memberIds = [...roleByProject.keys()];
+
+    const projRes = memberIds.length
+      ? await db.query(
+          `SELECT * FROM projects
+           WHERE owner_id = $1 OR id IN (${memberIds.map((_, idx) => `$${idx + 2}`).join(', ')})
+           ORDER BY updated_at DESC, created_at DESC`,
+          [uid, ...memberIds]
+        )
+      : await db.query(
+          'SELECT * FROM projects WHERE owner_id = $1 ORDER BY updated_at DESC, created_at DESC',
+          [uid]
+        );
+
     const out = [];
     for (const row of projRes.rows) {
-      out.push(await hydrateOne(row));
+      const role = row.owner_id === uid ? 'owner' : roleByProject.get(row.id) || 'viewer';
+      out.push(await hydrateOne(row, db, role));
     }
     return out;
   }
 
-  async function getByIdForOwner(projectId, userId) {
-    const row = await assertOwnedProject(projectId, userId);
-    return hydrateOne(row);
+  async function getByIdForUser(projectId, userId, minRole = 'viewer') {
+    const { row, role } = await assertProjectRole(projectId, userId, minRole);
+    return hydrateOne(row, db, role);
   }
 
-  async function insertRequirementRow(tx, projectId, r, sortOrder) {
+  async function listByOwner(userId) {
+    return listForUser(userId);
+  }
+
+  async function getByIdForOwner(projectId, userId) {
+    return getByIdForUser(projectId, userId, 'viewer');
+  }
+
+  async function insertRequirementRow(tx, projectId, r, sortOrder, defaultActor = null) {
     const ev = Array.isArray(r.evidence) ? r.evidence : [];
     const first = ev[0] || null;
     await tx.query(
@@ -185,12 +292,15 @@ export function createProjectRepo(db) {
       ]
     );
 
+    const fallbackMeta = extractActorMeta(defaultActor);
     for (const h of r.history || []) {
+      const histActor = h.actor || 'system';
+      const isUserEvent = histActor === 'user';
       await tx.query(
         `INSERT INTO change_history (
            id, project_id, req_id, event, old_value, new_value, source_message_id,
-           quote, actor, proposed_by, superseded, status_from, status_to, created_at
-         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+           quote, actor, actor_user_id, actor_name, actor_email, proposed_by, superseded, status_from, status_to, created_at
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
         [
           `hist_${crypto.randomUUID()}`,
           projectId,
@@ -200,7 +310,10 @@ export function createProjectRepo(db) {
           h.newValue ?? null,
           h.sourceMessageId ?? null,
           h.quote ?? null,
-          h.actor || 'system',
+          histActor,
+          h.actorUserId ?? (isUserEvent ? fallbackMeta.id : null),
+          h.actorName ?? (isUserEvent ? fallbackMeta.name : null),
+          h.actorEmail ?? (isUserEvent ? fallbackMeta.email : null),
           h.proposedBy ?? null,
           Boolean(h.superseded),
           h.statusFrom ?? null,
@@ -211,7 +324,8 @@ export function createProjectRepo(db) {
     }
   }
 
-  async function createForOwner(userId, payload) {
+  async function createForOwner(userOrId, payload) {
+    const userId = extractUserId(userOrId);
     const projectId =
       typeof payload.id === 'string' && payload.id.trim()
         ? payload.id.trim()
@@ -232,8 +346,8 @@ export function createProjectRepo(db) {
       const projRes = await tx.query(
         `INSERT INTO projects (
            id, owner_id, name, category, original_request, source, fallback_reason,
-           analysis_duration, generated_brief, brief_overrides, scope_check, status
-         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+           analysis_duration, generated_brief, brief_overrides, scope_check, status, version
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,1)
          RETURNING *`,
         [
           finalId,
@@ -249,6 +363,13 @@ export function createProjectRepo(db) {
           payload.scopeCheck ? JSON.stringify(payload.scopeCheck) : null,
           status,
         ]
+      );
+
+      await tx.query(
+        `INSERT INTO project_members (project_id, user_id, role, added_by)
+         VALUES ($1, $2, 'owner', $2)
+         ON CONFLICT (project_id, user_id) DO NOTHING`,
+        [finalId, userId]
       );
 
       for (const m of messages) {
@@ -269,7 +390,7 @@ export function createProjectRepo(db) {
       }
 
       for (let i = 0; i < requirements.length; i += 1) {
-        await insertRequirementRow(tx, finalId, requirements[i], i);
+        await insertRequirementRow(tx, finalId, requirements[i], i, userOrId);
       }
 
       for (const p of proposals) {
@@ -311,9 +432,32 @@ export function createProjectRepo(db) {
     });
   }
 
-  async function updateMetadataForOwner(projectId, userId, patch) {
+  async function bumpProjectVersion(tx, projectId, expectedVersion, setClause = '', setParams = []) {
+    const idx1 = setParams.length + 1;
+    const idx2 = setParams.length + 2;
+    const prefix = setClause ? `${setClause}, ` : '';
+    const res = await tx.query(
+      `UPDATE projects
+       SET ${prefix}version = version + 1, updated_at = NOW()
+       WHERE id = $${idx1} AND version = $${idx2}
+       RETURNING *`,
+      [...setParams, projectId, expectedVersion]
+    );
+    if (res.rows.length === 0) {
+      throw new AppError(
+        409,
+        'VERSION_CONFLICT',
+        'Project was modified concurrently. Reload the latest project state and retry.'
+      );
+    }
+    return res.rows[0];
+  }
+
+  async function updateMetadataForUser(projectId, userOrId, patch) {
     return db.withTransaction(async (tx) => {
-      const existing = await assertOwnedProject(projectId, userId, tx);
+      const { row: existing, role } = await assertProjectRole(projectId, userOrId, 'editor', tx, { lock: true });
+      const expected = assertVersionMatches(existing, patch.expectedVersion);
+
       const nextName = patch.name !== undefined ? String(patch.name).trim() || existing.name : existing.name;
       const nextBriefBase =
         patch.briefBase !== undefined ? (patch.briefBase ? JSON.stringify(patch.briefBase) : null) : existing.generated_brief;
@@ -324,49 +468,83 @@ export function createProjectRepo(db) {
       const nextScopeCheck =
         patch.scopeCheck !== undefined ? (patch.scopeCheck ? JSON.stringify(patch.scopeCheck) : null) : existing.scope_check;
 
-      const res = await tx.query(
-        `UPDATE projects
-         SET name = $1, generated_brief = $2, brief_overrides = $3, scope_check = $4, updated_at = NOW()
-         WHERE id = $5 AND owner_id = $6
-         RETURNING *`,
+      const updatedRow = await bumpProjectVersion(
+        tx,
+        projectId,
+        expected,
+        'name = $1, generated_brief = $2, brief_overrides = $3, scope_check = $4',
         [
           nextName,
           typeof nextBriefBase === 'string' ? nextBriefBase : nextBriefBase ? JSON.stringify(nextBriefBase) : null,
           typeof nextOverrides === 'string' ? nextOverrides : JSON.stringify(nextOverrides || {}),
           typeof nextScopeCheck === 'string' ? nextScopeCheck : nextScopeCheck ? JSON.stringify(nextScopeCheck) : null,
-          projectId,
-          userId,
         ]
       );
-      return hydrateOne(res.rows[0], tx);
+      return hydrateOne(updatedRow, tx, role);
     });
   }
 
-  async function deleteForOwner(projectId, userId) {
-    await assertOwnedProject(projectId, userId);
-    await db.query('DELETE FROM projects WHERE id = $1 AND owner_id = $2', [projectId, userId]);
+  async function saveScopeCheckForUser(projectId, userOrId, { expectedVersion, compute }) {
+    return db.withTransaction(async (tx) => {
+      const { row: existing, role } = await assertProjectRole(projectId, userOrId, 'editor', tx, { lock: true });
+      const expected = assertVersionMatches(existing, expectedVersion);
+      const authoritative = await hydrateOne(existing, tx, role);
+      const result = compute(authoritative);
+      const scopeCheckPayload = { ...result, source: result.source };
+      const updatedRow = await bumpProjectVersion(
+        tx,
+        projectId,
+        expected,
+        'scope_check = $1',
+        [JSON.stringify(scopeCheckPayload)]
+      );
+      const hydrated = await hydrateOne(updatedRow, tx, role);
+      return { result, project: hydrated };
+    });
   }
 
-  async function addRequirementForOwner(projectId, userId, reqData) {
+  async function deleteForUser(projectId, userOrId, expectedVersion) {
     return db.withTransaction(async (tx) => {
-      await assertOwnedProject(projectId, userId, tx);
+      const { row: existing } = await assertProjectRole(projectId, userOrId, 'owner', tx, { lock: true });
+      const expected = assertVersionMatches(existing, expectedVersion);
+      const delRes = await tx.query('DELETE FROM projects WHERE id = $1 AND version = $2 RETURNING id', [projectId, expected]);
+      if (delRes.rows.length === 0) {
+        throw new AppError(409, 'VERSION_CONFLICT', 'Project was modified concurrently.');
+      }
+    });
+  }
+
+  async function addRequirementForUser(projectId, userOrId, reqData, expectedVersion) {
+    const actorMeta = extractActorMeta(userOrId);
+    return db.withTransaction(async (tx) => {
+      const { row: existing, role } = await assertProjectRole(projectId, userOrId, 'editor', tx, { lock: true });
+      const expected = assertVersionMatches(existing, expectedVersion);
+
       const existingReqs = await tx.query('SELECT id FROM requirements WHERE project_id = $1', [projectId]);
       const maxNum = Math.max(0, ...existingReqs.rows.map((r) => Number(String(r.id).replace(/\D/g, '')) || 0));
       const newReq = {
         ...reqData,
         id: reqData.id && !existingReqs.rows.some((r) => r.id === reqData.id) ? reqData.id : `R${maxNum + 1}`,
       };
-      await insertRequirementRow(tx, projectId, newReq, existingReqs.rows.length);
-      await tx.query('UPDATE projects SET generated_brief = NULL, updated_at = NOW() WHERE id = $1', [projectId]);
-      const proj = await assertOwnedProject(projectId, userId, tx);
-      return hydrateOne(proj, tx);
+
+      // Claim CAS version first before touching child rows so concurrent losers fail cleanly
+      const updatedRow = await bumpProjectVersion(tx, projectId, expected, 'generated_brief = NULL', []);
+      await insertRequirementRow(tx, projectId, newReq, existingReqs.rows.length, actorMeta);
+      return hydrateOne(updatedRow, tx, role);
     });
   }
 
-  async function updateRequirementManualForOwner(projectId, userId, reqId, changes) {
+  async function updateRequirementManualForUser(projectId, userOrId, reqId, changes, expectedVersion) {
+    const actorMeta = extractActorMeta(userOrId);
     return db.withTransaction(async (tx) => {
-      await assertOwnedProject(projectId, userId, tx);
-      const reqRes = await tx.query('SELECT * FROM requirements WHERE project_id = $1 AND id = $2', [projectId, reqId]);
+      const { row: existing, role } = await assertProjectRole(projectId, userOrId, 'editor', tx, { lock: true });
+      const expected = assertVersionMatches(existing, expectedVersion);
+
+      const [reqRes, allReqs, allProps] = await Promise.all([
+        tx.query('SELECT * FROM requirements WHERE project_id = $1 AND id = $2', [projectId, reqId]),
+        tx.query('SELECT id, status FROM requirements WHERE project_id = $1', [projectId]),
+        tx.query('SELECT decision FROM proposed_updates WHERE project_id = $1', [projectId]),
+      ]);
       const r = reqRes.rows[0];
       if (!r) throw new AppError(404, 'REQUIREMENT_NOT_FOUND', `Requirement "${reqId}" not found.`);
 
@@ -374,6 +552,19 @@ export function createProjectRepo(db) {
       const nextValue = changes.value !== undefined ? String(changes.value) : r.value;
       const nextStatus = changes.status ?? r.status;
       const nextScope = nextStatus === 'confirmed' ? (r.scope === 'excluded' ? 'excluded' : 'included') : 'pending';
+      const nextProjStatus = computeProjectStatus(
+        allReqs.rows.map((row) => (row.id === reqId ? { ...row, status: nextStatus } : row)),
+        allProps.rows
+      );
+
+      // Claim CAS version first before mutating requirement or change_history
+      const updatedRow = await bumpProjectVersion(
+        tx,
+        projectId,
+        expected,
+        'generated_brief = NULL, status = $1',
+        [nextProjStatus]
+      );
 
       await tx.query(
         `UPDATE requirements
@@ -384,21 +575,57 @@ export function createProjectRepo(db) {
 
       await tx.query(
         `INSERT INTO change_history (
-           id, project_id, req_id, event, old_value, new_value, actor, status_from, status_to
-         ) VALUES ($1,$2,$3,'manual_edit',$4,$5,'user',$6,$7)`,
-        [`hist_${crypto.randomUUID()}`, projectId, reqId, r.value, nextValue, r.status, nextStatus]
+           id, project_id, req_id, event, old_value, new_value, actor, actor_user_id, actor_name, actor_email, status_from, status_to
+         ) VALUES ($1,$2,$3,'manual_edit',$4,$5,'user',$6,$7,$8,$9,$10)`,
+        [
+          `hist_${crypto.randomUUID()}`,
+          projectId,
+          reqId,
+          r.value,
+          nextValue,
+          actorMeta.id,
+          actorMeta.name,
+          actorMeta.email,
+          r.status,
+          nextStatus,
+        ]
       );
 
-      await tx.query('UPDATE projects SET generated_brief = NULL, updated_at = NOW() WHERE id = $1', [projectId]);
-      const proj = await assertOwnedProject(projectId, userId, tx);
-      return hydrateOne(proj, tx);
+      return hydrateOne(updatedRow, tx, role);
     });
   }
 
-  async function saveReplyAndProposalsForOwner(projectId, userId, { messageId, text, proposals, unmatched, source }) {
+  async function saveReplyAndProposalsForUser(
+    projectId,
+    userOrId,
+    { text, proposals, unmatched, source, expectedVersion }
+  ) {
+    const actorMeta = extractActorMeta(userOrId);
     return db.withTransaction(async (tx) => {
-      await assertOwnedProject(projectId, userId, tx);
+      const { row: existing, role } = await assertProjectRole(projectId, userOrId, 'editor', tx, { lock: true });
+      const expected = assertVersionMatches(existing, expectedVersion);
+
+      const [msgCountRes, allReqs, allProps] = await Promise.all([
+        tx.query('SELECT COUNT(*)::int AS cnt FROM project_messages WHERE project_id = $1', [projectId]),
+        tx.query('SELECT status FROM requirements WHERE project_id = $1', [projectId]),
+        tx.query('SELECT decision FROM proposed_updates WHERE project_id = $1', [projectId]),
+      ]);
+      const nextMsgNum = Number(msgCountRes.rows[0]?.cnt || 0) + 1;
+      const messageId = `msg_${nextMsgNum}`;
       const replyId = `rep_${crypto.randomUUID()}`;
+      const simulatedProps = [
+        ...allProps.rows,
+        ...proposals.map(() => ({ decision: 'pending' })),
+      ];
+      const nextProjStatus = computeProjectStatus(allReqs.rows, simulatedProps);
+
+      const updatedRow = await bumpProjectVersion(
+        tx,
+        projectId,
+        expected,
+        'status = $1',
+        [nextProjStatus]
+      );
 
       await tx.query(
         `INSERT INTO project_messages (project_id, id, message_type, text, unmatched, source)
@@ -407,12 +634,13 @@ export function createProjectRepo(db) {
       );
 
       await tx.query(
-        `INSERT INTO client_replies (id, project_id, message_id, reply_text, analysis_result, source)
-         VALUES ($1,$2,$3,$4,$5,$6)`,
-        [replyId, projectId, messageId, text, JSON.stringify({ proposals, unmatched }), source || 'ai']
+        `INSERT INTO client_replies (id, project_id, message_id, reply_text, analysis_result, source, submitted_by)
+         VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+        [replyId, projectId, messageId, text, JSON.stringify({ proposals, unmatched }), source || 'ai', actorMeta.id]
       );
 
       for (const p of proposals) {
+        const finalId = p.id || `P_${messageId}_${crypto.randomUUID().slice(0, 6)}`;
         await tx.query(
           `INSERT INTO proposed_updates (
              project_id, id, reply_id, message_id, req_id, proposal_type, req_key, req_name, category,
@@ -422,7 +650,7 @@ export function createProjectRepo(db) {
            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,'pending',$22)`,
           [
             projectId,
-            p.id,
+            finalId,
             replyId,
             messageId,
             p.reqId || null,
@@ -447,19 +675,25 @@ export function createProjectRepo(db) {
         );
       }
 
-      await tx.query('UPDATE projects SET status = $1, updated_at = NOW() WHERE id = $2', [
-        proposals.length > 0 ? 'Reply review pending' : 'Needs clarification',
-        projectId,
-      ]);
-
-      const proj = await assertOwnedProject(projectId, userId, tx);
-      return hydrateOne(proj, tx);
+      const hydrated = await hydrateOne(updatedRow, tx, role);
+      return { project: hydrated, messageId };
     });
   }
 
-  async function applyApprovedProposalInTx(projectId, userId, proposalId, updatedRequirements, historyEvent) {
+  /**
+   * Owner-only approval of a persisted proposal using authoritative database state inside the transaction.
+   * Rejects stale versions with 409 VERSION_CONFLICT and never trusts client-supplied requirement arrays.
+   */
+  async function applyApprovedProposalForUser(
+    projectId,
+    userOrId,
+    proposalId,
+    { approved, clientDecision, expectedVersion }
+  ) {
+    const actorMeta = extractActorMeta(userOrId);
     return db.withTransaction(async (tx) => {
-      await assertOwnedProject(projectId, userId, tx);
+      const { row: existing, role } = await assertProjectRole(projectId, userOrId, 'owner', tx, { lock: true });
+      const expected = assertVersionMatches(existing, expectedVersion);
 
       const propRes = await tx.query(
         'SELECT * FROM proposed_updates WHERE project_id = $1 AND id = $2',
@@ -473,9 +707,64 @@ export function createProjectRepo(db) {
         throw new AppError(400, 'PROPOSAL_ALREADY_REVIEWED', `Proposal "${proposalId}" was already ${prop.decision}.`);
       }
 
-      // Replace/upsert requirement rows atomically within the transaction
-      for (let i = 0; i < updatedRequirements.length; i += 1) {
-        const r = updatedRequirements[i];
+      const authoritativeProject = await hydrateOne(existing, tx, role);
+      const authoritativeProposal = {
+        id: prop.id,
+        messageId: prop.message_id,
+        type: prop.proposal_type,
+        reqId: prop.req_id || null,
+        key: prop.req_key,
+        reqName: prop.req_name,
+        category: prop.category,
+        previousValue: prop.previous_value,
+        previousStatus: prop.previous_status,
+        previousQuote: prop.previous_quote,
+        proposedValue: prop.proposed_value,
+        proposedStatus: prop.proposed_status,
+        proposedScope: prop.proposed_scope,
+        quote: prop.quote,
+        start: prop.source_start ?? 0,
+        end: prop.source_end ?? 0,
+        explanation: prop.explanation,
+        action: prop.action,
+        question: prop.question || null,
+        decision: clientDecision === 'rejected' ? 'rejected' : prop.decision,
+        source: prop.source,
+      };
+
+      const { requirements: nextRequirements } = validateAndApplyApprovedUpdate(
+        authoritativeProject,
+        authoritativeProposal,
+        approved,
+        prop.source || 'ai'
+      );
+
+      const prevReq = authoritativeProposal.reqId
+        ? authoritativeProject.requirements.find((r) => r.id === authoritativeProposal.reqId)
+        : null;
+      const nextReq =
+        (authoritativeProposal.reqId
+          ? nextRequirements.find((r) => r.id === authoritativeProposal.reqId)
+          : null) || nextRequirements[nextRequirements.length - 1];
+      const latestHistory = nextReq?.history?.[nextReq.history.length - 1];
+
+      const allProps = await tx.query('SELECT id, decision FROM proposed_updates WHERE project_id = $1', [projectId]);
+      const nextStatus = computeProjectStatus(
+        nextRequirements,
+        allProps.rows.map((p) => (p.id === proposalId ? { ...p, decision: 'accepted' } : p))
+      );
+
+      // Claim CAS version atomically first before writing requirements, history, or proposal decision
+      const updatedRow = await bumpProjectVersion(
+        tx,
+        projectId,
+        expected,
+        'generated_brief = NULL, status = $1',
+        [nextStatus]
+      );
+
+      for (let i = 0; i < nextRequirements.length; i += 1) {
+        const r = nextRequirements[i];
         const exists = await tx.query('SELECT id FROM requirements WHERE project_id = $1 AND id = $2', [projectId, r.id]);
         const ev = Array.isArray(r.evidence) ? r.evidence : [];
         const first = ev[0] || null;
@@ -501,53 +790,56 @@ export function createProjectRepo(db) {
             ]
           );
         } else {
-          await insertRequirementRow(tx, projectId, { ...r, history: [] }, i);
+          await insertRequirementRow(tx, projectId, { ...r, history: [] }, i, actorMeta);
         }
       }
 
-      if (historyEvent) {
+      if (latestHistory && nextReq) {
         await tx.query(
           `INSERT INTO change_history (
              id, project_id, req_id, event, old_value, new_value, source_message_id,
-             quote, actor, proposed_by, superseded
-           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+             quote, actor, actor_user_id, actor_name, actor_email, proposed_by, superseded, status_from, status_to
+           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'user',$9,$10,$11,$12,$13,$14,$15)`,
           [
             `hist_${crypto.randomUUID()}`,
             projectId,
-            historyEvent.reqId,
-            historyEvent.event,
-            historyEvent.oldValue ?? null,
-            historyEvent.newValue ?? null,
-            historyEvent.sourceMessageId ?? null,
-            historyEvent.quote ?? null,
-            'user',
-            historyEvent.proposedBy ?? null,
-            Boolean(historyEvent.superseded),
+            nextReq.id,
+            latestHistory.event,
+            prevReq ? prevReq.value : null,
+            latestHistory.newValue ?? null,
+            latestHistory.sourceMessageId ?? null,
+            latestHistory.quote ?? null,
+            actorMeta.id,
+            actorMeta.name,
+            actorMeta.email,
+            latestHistory.proposedBy ?? prop.source ?? 'ai',
+            Boolean(latestHistory.superseded),
+            prevReq ? prevReq.status : null,
+            nextReq.status,
           ]
         );
       }
 
       await tx.query(
-        `UPDATE proposed_updates SET decision = 'accepted', reviewed_at = NOW()
-         WHERE project_id = $1 AND id = $2`,
-        [projectId, proposalId]
+        `UPDATE proposed_updates
+         SET decision = 'accepted', reviewed_at = NOW(), reviewed_by = $1
+         WHERE project_id = $2 AND id = $3`,
+        [actorMeta.id, projectId, proposalId]
       );
 
-      const allProps = await tx.query('SELECT decision FROM proposed_updates WHERE project_id = $1', [projectId]);
-      const nextStatus = computeProjectStatus(updatedRequirements, allProps.rows);
-      await tx.query(
-        'UPDATE projects SET generated_brief = NULL, status = $1, updated_at = NOW() WHERE id = $2',
-        [nextStatus, projectId]
-      );
-
-      const proj = await assertOwnedProject(projectId, userId, tx);
-      return hydrateOne(proj, tx);
+      return {
+        requirements: nextRequirements,
+        project: await hydrateOne(updatedRow, tx, role),
+      };
     });
   }
 
-  async function rejectProposalForOwner(projectId, userId, proposalId) {
+  async function rejectProposalForUser(projectId, userOrId, proposalId, expectedVersion) {
+    const actorMeta = extractActorMeta(userOrId);
     return db.withTransaction(async (tx) => {
-      await assertOwnedProject(projectId, userId, tx);
+      const { row: existing, role } = await assertProjectRole(projectId, userOrId, 'owner', tx, { lock: true });
+      const expected = assertVersionMatches(existing, expectedVersion);
+
       const propRes = await tx.query(
         'SELECT * FROM proposed_updates WHERE project_id = $1 AND id = $2',
         [projectId, proposalId]
@@ -558,27 +850,58 @@ export function createProjectRepo(db) {
         throw new AppError(400, 'PROPOSAL_ALREADY_REVIEWED', `Proposal "${proposalId}" was already ${prop.decision}.`);
       }
 
+      const [allReqs, allProps] = await Promise.all([
+        tx.query('SELECT status FROM requirements WHERE project_id = $1', [projectId]),
+        tx.query('SELECT id, decision FROM proposed_updates WHERE project_id = $1', [projectId]),
+      ]);
+      const nextProjStatus = computeProjectStatus(
+        allReqs.rows,
+        allProps.rows.map((p) => (p.id === proposalId ? { ...p, decision: 'rejected' } : p))
+      );
+
+      // Claim CAS version first
+      const updatedRow = await bumpProjectVersion(
+        tx,
+        projectId,
+        expected,
+        'status = $1',
+        [nextProjStatus]
+      );
+
       await tx.query(
-        "UPDATE proposed_updates SET decision = 'rejected', reviewed_at = NOW() WHERE project_id = $1 AND id = $2",
-        [projectId, proposalId]
+        `UPDATE proposed_updates
+         SET decision = 'rejected', reviewed_at = NOW(), reviewed_by = $1
+         WHERE project_id = $2 AND id = $3`,
+        [actorMeta.id, projectId, proposalId]
       );
 
       if (prop.req_id) {
         await tx.query(
           `INSERT INTO change_history (
-             id, project_id, req_id, event, old_value, new_value, source_message_id, quote, actor
-           ) VALUES ($1,$2,$3,'proposal_rejected',$4,$4,$5,$6,'user')`,
-          [`hist_${crypto.randomUUID()}`, projectId, prop.req_id, prop.previous_value, prop.message_id, prop.quote]
+             id, project_id, req_id, event, old_value, new_value, source_message_id, quote,
+             actor, actor_user_id, actor_name, actor_email, status_from, status_to
+           ) VALUES ($1,$2,$3,'proposal_rejected',$4,$4,$5,$6,'user',$7,$8,$9,$10,$10)`,
+          [
+            `hist_${crypto.randomUUID()}`,
+            projectId,
+            prop.req_id,
+            prop.previous_value,
+            prop.message_id,
+            prop.quote,
+            actorMeta.id,
+            actorMeta.name,
+            actorMeta.email,
+            prop.previous_status ?? null,
+          ]
         );
       }
 
-      const proj = await assertOwnedProject(projectId, userId, tx);
-      return hydrateOne(proj, tx);
+      return hydrateOne(updatedRow, tx, role);
     });
   }
 
-  async function getHistoryForOwner(projectId, userId) {
-    await assertOwnedProject(projectId, userId);
+  async function getHistoryForUser(projectId, userOrId) {
+    await assertProjectRole(projectId, userOrId, 'viewer');
     const res = await db.query(
       `SELECT h.*, r.name AS req_name
        FROM change_history h
@@ -597,25 +920,34 @@ export function createProjectRepo(db) {
       sourceMessageId: h.source_message_id,
       quote: h.quote,
       actor: h.actor,
+      actorUserId: h.actor_user_id || null,
+      actorName: h.actor_name || null,
+      actorEmail: h.actor_email || null,
       proposedBy: h.proposed_by,
       superseded: Boolean(h.superseded),
+      statusFrom: h.status_from || null,
+      statusTo: h.status_to || null,
       timestamp: new Date(h.created_at).toISOString(),
     }));
   }
 
   return {
+    assertProjectRole,
     assertOwnedProject,
+    listForUser,
     listByOwner,
+    getByIdForUser,
     getByIdForOwner,
     createForOwner,
-    updateMetadataForOwner,
-    deleteForOwner,
-    addRequirementForOwner,
-    updateRequirementManualForOwner,
-    saveReplyAndProposalsForOwner,
-    applyApprovedProposalInTx,
-    rejectProposalForOwner,
-    getHistoryForOwner,
+    updateMetadataForUser,
+    saveScopeCheckForUser,
+    deleteForUser,
+    addRequirementForUser,
+    updateRequirementManualForUser,
+    saveReplyAndProposalsForUser,
+    applyApprovedProposalForUser,
+    rejectProposalForUser,
+    getHistoryForUser,
   };
 }
 

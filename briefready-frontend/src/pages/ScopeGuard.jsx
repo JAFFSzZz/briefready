@@ -28,7 +28,6 @@ const Workspace3DStage = lazy(() => import('../components/three/Workspace3DStage
 import { useProjects } from '../hooks/ProjectsContext';
 import { useToast } from '../hooks/ToastContext';
 import * as api from '../services/api';
-import { updateRequirementManual } from '../utils/project';
 import { cx, nowISO } from '../utils/helpers';
 
 const SECTIONS = [
@@ -81,7 +80,9 @@ export default function ScopeGuard() {
   // Editable exclusion clause state
   const [editingId, setEditingId] = useState(null);
   const [editDraft, setEditDraft] = useState({ name: '', value: '' });
+  const [savingClauseEdit, setSavingClauseEdit] = useState(false);
   const [addingClause, setAddingClause] = useState(false);
+  const [addingClauseBusy, setAddingClauseBusy] = useState(false);
   const [newClause, setNewClause] = useState({ name: '', value: 'Explicitly excluded by client', quote: '' });
 
   if (!project) return <NoProject />;
@@ -126,7 +127,11 @@ export default function ScopeGuard() {
     setShieldPulse((n) => n + 1);
     setError('');
     try {
-      const { data, source } = await api.validateScope({ project });
+      const { data, source } = await api.validateScope({
+        projectId: project.id,
+        project,
+        expectedVersion: project.version,
+      });
       if (data.project) {
         replaceProject(data.project);
       } else {
@@ -137,7 +142,10 @@ export default function ScopeGuard() {
       });
     } catch (e) {
       setError(e.message);
-      toast('Scope validation failed', { description: e.message, tone: 'error' });
+      toast(e?.status === 409 ? 'Version conflict detected' : 'Scope validation failed', {
+        description: e.message,
+        tone: 'error',
+      });
     }
     setChecking(false);
   }
@@ -148,11 +156,14 @@ export default function ScopeGuard() {
   }
 
   async function saveEditClause(id) {
+    if (savingClauseEdit) return;
     const patch = {
       name: editDraft.name.trim() || undefined,
       value: editDraft.value.trim(),
       status: 'confirmed',
+      expectedVersion: project.version,
     };
+    setSavingClauseEdit(true);
     try {
       const res = await api.updateRequirementRemote(project.id, id, patch);
       if (res?.project) replaceProject(res.project);
@@ -160,12 +171,14 @@ export default function ScopeGuard() {
       toast('Exclusion clause updated', { description: 'Change recorded in requirement audit trail.', tone: 'success' });
     } catch (e) {
       toast('Failed to save exclusion clause', { description: e.message, tone: 'error' });
+    } finally {
+      setSavingClauseEdit(false);
     }
   }
 
   async function addExclusionClause(e) {
     e.preventDefault();
-    if (!newClause.name.trim()) return;
+    if (addingClauseBusy || !newClause.name.trim()) return;
     const nextNum = Math.max(0, ...project.requirements.map((r) => Number(r.id.slice(1)) || 0)) + 1;
     const clause = {
       id: `R${nextNum}`,
@@ -193,14 +206,20 @@ export default function ScopeGuard() {
         },
       ],
     };
+    setAddingClauseBusy(true);
     try {
-      const res = await api.addRequirementRemote(project.id, clause);
+      const res = await api.addRequirementRemote(project.id, {
+        ...clause,
+        expectedVersion: project.version,
+      });
       if (res?.project) replaceProject(res.project);
       setNewClause({ name: '', value: 'Explicitly excluded by client', quote: '' });
       setAddingClause(false);
       toast(`Added exclusion clause "${clause.name}"`, { tone: 'success' });
     } catch (err) {
       toast('Failed to add exclusion clause', { description: err.message, tone: 'error' });
+    } finally {
+      setAddingClauseBusy(false);
     }
   }
 
@@ -378,7 +397,7 @@ export default function ScopeGuard() {
           >
             <div className="mb-3 flex items-center justify-between">
               <h3 className="text-sm font-semibold text-ink">New explicit exclusion clause</h3>
-              <button type="button" onClick={() => setAddingClause(false)} className="btn-ghost btn-sm !p-1">
+              <button type="button" onClick={() => setAddingClause(false)} disabled={addingClauseBusy} className="btn-ghost btn-sm !p-1">
                 <X className="h-4 w-4" />
               </button>
             </div>
@@ -391,6 +410,7 @@ export default function ScopeGuard() {
                   placeholder="e.g. Native iOS/Android Mobile App"
                   value={newClause.name}
                   onChange={(e) => setNewClause({ ...newClause, name: e.target.value })}
+                  disabled={addingClauseBusy}
                 />
               </div>
               <div>
@@ -400,6 +420,7 @@ export default function ScopeGuard() {
                   placeholder="e.g. Out of scope for Phase 1 per client agreement"
                   value={newClause.value}
                   onChange={(e) => setNewClause({ ...newClause, value: e.target.value })}
+                  disabled={addingClauseBusy}
                 />
               </div>
             </div>
@@ -410,14 +431,15 @@ export default function ScopeGuard() {
                 placeholder="e.g. “We only need a web storefront right now, no mobile app.”"
                 value={newClause.quote}
                 onChange={(e) => setNewClause({ ...newClause, quote: e.target.value })}
+                disabled={addingClauseBusy}
               />
             </div>
             <div className="mt-4 flex gap-2">
-              <button type="submit" className="btn-primary btn-sm">
-                <Save className="h-3.5 w-3.5" />
-                Save exclusion clause
+              <button type="submit" disabled={addingClauseBusy} className="btn-primary btn-sm">
+                {addingClauseBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                {addingClauseBusy ? 'Saving…' : 'Save exclusion clause'}
               </button>
-              <button type="button" onClick={() => setAddingClause(false)} className="btn-secondary btn-sm">
+              <button type="button" onClick={() => setAddingClause(false)} disabled={addingClauseBusy} className="btn-secondary btn-sm">
                 Cancel
               </button>
             </div>
@@ -504,18 +526,20 @@ export default function ScopeGuard() {
                               className="input !py-1.5 text-xs font-semibold"
                               value={editDraft.name}
                               onChange={(e) => setEditDraft({ ...editDraft, name: e.target.value })}
+                              disabled={savingClauseEdit}
                             />
                             <textarea
                               className="input min-h-[68px] text-xs"
                               value={editDraft.value}
                               onChange={(e) => setEditDraft({ ...editDraft, value: e.target.value })}
+                              disabled={savingClauseEdit}
                             />
                             <div className="flex gap-2">
-                              <button type="button" onClick={() => saveEditClause(i.id)} className="btn-primary btn-sm">
-                                <Save className="h-3.5 w-3.5" />
-                                Save
+                              <button type="button" onClick={() => saveEditClause(i.id)} disabled={savingClauseEdit} className="btn-primary btn-sm">
+                                {savingClauseEdit ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                                {savingClauseEdit ? 'Saving…' : 'Save'}
                               </button>
-                              <button type="button" onClick={() => setEditingId(null)} className="btn-secondary btn-sm">
+                              <button type="button" onClick={() => setEditingId(null)} disabled={savingClauseEdit} className="btn-secondary btn-sm">
                                 Cancel
                               </button>
                             </div>

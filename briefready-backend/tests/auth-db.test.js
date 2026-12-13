@@ -211,9 +211,11 @@ test('Persistence & Lifecycle: analyze, store, edit requirement, reply, approve 
     // 3. Manual requirement edit persists and logs history
     const edited = await alice.patch(`/api/projects/${projectId}/requirements/R1`, {
       value: '5-page Studio Website',
+      expectedVersion: fetched.data.project.version,
     });
     assert.equal(edited.status, 200);
     assert.equal(edited.data.project.requirements.find((r) => r.id === 'R1').value, '5-page Studio Website');
+    assert.equal(edited.data.project.version, 2);
 
     // 4. Process reply persists client_replies & proposed_updates
     const replyRes = await alice.post('/api/process-reply', {
