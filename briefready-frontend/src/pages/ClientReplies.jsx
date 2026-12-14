@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import PageHeader from '../components/PageHeader';
+import InfoTooltip from '../components/ui/InfoTooltip';
 import ProjectPicker from '../components/ProjectPicker';
 import NoProject from '../components/NoProject';
 import MockNotice from '../components/MockNotice';
@@ -23,17 +24,15 @@ import HistoryList from '../components/HistoryList';
 import AnnotatedText from '../components/AnnotatedText';
 import { SpotlightCard } from '../components/motion/PageTransition';
 import { SourceBadge, StatusBadge, TypeBadge } from '../components/StatusBadge';
-import { useAuth } from '../hooks/AuthContext';
 import { useProjects } from '../hooks/ProjectsContext';
 import { useToast } from '../hooks/ToastContext';
 import * as api from '../services/api';
 import { SAMPLE_REPLY } from '../data/samples';
-import { OPEN, allHistory, openQuestions } from '../utils/project';
+import { OPEN, allHistory, isProjectReadOnly, openQuestions } from '../utils/project';
 import { buildBrief } from '../utils/brief';
 import { cx, formatDateTime, nowISO } from '../utils/helpers';
 
 export default function ClientReplies() {
-  const { isDemo } = useAuth();
   const { activeProject: project, updateProject, replaceProject } = useProjects();
   const { toast } = useToast();
 
@@ -49,7 +48,7 @@ export default function ClientReplies() {
     return <NoProject text="Analyze a client request first. Replies are matched against its open requirements." />;
   }
 
-  const readOnly = Boolean(isDemo || project.currentUserRole === 'viewer');
+  const readOnly = isProjectReadOnly({ project });
 
   const brief = buildBrief(project);
   const pendingReqs = project.requirements.filter((r) => OPEN.includes(r.status));
@@ -180,6 +179,11 @@ export default function ClientReplies() {
           <span className="inline-flex items-center gap-1.5 rounded-full border border-[#F21D36]/30 bg-[#F21D36]/10 px-2.5 py-0.5 text-[11px] font-semibold text-[#FF5266]">
             <GitCompare className="h-3 w-3" />
             Controlled Update Agent
+            <InfoTooltip
+              label="About Client Replies"
+              side="bottom"
+              text="Convert client feedback into proposed scope changes."
+            />
           </span>
         }
         title="Client Replies & Diff Review"
@@ -233,7 +237,7 @@ export default function ClientReplies() {
             </div>
             {readOnly && (
               <p className="mb-3 rounded-xl border border-[#F4B544]/30 bg-[#F4B544]/10 px-3 py-2 text-xs text-[#F4B544]">
-                Read-only demo view — submitting new client replies or approving/rejecting proposals is disabled.
+                Read-only view (Viewer role) — submitting new client replies or approving/rejecting proposals is restricted to editors and owners.
               </p>
             )}
             <textarea
@@ -252,7 +256,7 @@ export default function ClientReplies() {
               }}
               placeholder={
                 readOnly
-                  ? 'Read-only in demo mode. Inspect the preloaded UrbanCart follow-up reply and proposed updates below.'
+                  ? 'Read-only view (Viewer role). Inspect the follow-up replies and proposed updates below.'
                   : "Paste the client's follow-up email or chat answer here..."
               }
               disabled={loading || readOnly}
@@ -538,7 +542,13 @@ export default function ClientReplies() {
       {/* Requirement Audit Trail */}
       <section>
         <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-base font-semibold tracking-tight text-ink">Requirement audit trail</h2>
+          <h2 className="inline-flex items-center gap-1.5 text-base font-semibold tracking-tight text-ink">
+            <span>Requirement audit trail</span>
+            <InfoTooltip
+              label="About Change History"
+              text="Track approved changes to project scope."
+            />
+          </h2>
           {history.length > 6 && (
             <button type="button" className="btn-ghost btn-sm" onClick={() => setShowAllHistory(!showAllHistory)}>
               {showAllHistory ? 'Show less' : `Show all (${history.length})`}

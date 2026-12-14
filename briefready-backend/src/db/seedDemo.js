@@ -490,7 +490,7 @@ export async function seedDemoProject(db) {
      FROM
        (SELECT COUNT(*)::int AS u_count FROM users WHERE id IN ($1, $2)) u,
        (SELECT COUNT(*)::int AS p_count FROM projects WHERE id = $3) p,
-       (SELECT COUNT(*)::int AS m_count FROM project_members WHERE project_id = $3 AND user_id = $2 AND role = 'viewer') m`,
+       (SELECT COUNT(*)::int AS m_count FROM project_members WHERE project_id = $3 AND user_id = $2 AND role = 'owner') m`,
     [DEMO_OWNER_ID, DEMO_USER_ID, DEMO_PROJECT_ID]
   );
 
@@ -513,217 +513,15 @@ export async function seedDemoProject(db) {
   const baseTime = Date.now();
 
   await db.withTransaction(async (tx) => {
-    await tx.query(
-      `INSERT INTO users (id, name, role, email, password_hash)
-       VALUES ($1, $2, $3, $4, $5)
-       ON CONFLICT (id) DO NOTHING`,
-      [DEMO_OWNER_ID, 'BREIFLEY Demo Curator', 'System Curator', DEMO_OWNER_EMAIL, ownerPasswordHash]
-    );
-
-    await tx.query(
-      `INSERT INTO users (id, name, role, email, password_hash)
-       VALUES ($1, $2, $3, $4, $5)
-       ON CONFLICT (id) DO NOTHING`,
-      [DEMO_USER_ID, 'Demo Visitor', 'Read-Only Demo Viewer', DEMO_USER_EMAIL, viewerPasswordHash]
-    );
+    await ensureDemoUsers(tx, { ownerPasswordHash, viewerPasswordHash });
 
     const projCheck = await tx.query('SELECT id FROM projects WHERE id = $1', [DEMO_PROJECT_ID]);
     if (projCheck.rows.length === 0) {
-      await tx.query(
-        `INSERT INTO projects (
-           id, owner_id, name, category, original_request, source, fallback_reason,
-           analysis_duration, generated_brief, brief_overrides, scope_check, status, version
-         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,2)
-         ON CONFLICT (id) DO NOTHING`,
-        [
-          DEMO_PROJECT_ID,
-          DEMO_OWNER_ID,
-          'UrbanCart Online Storefront (Demo)',
-          'E-commerce',
-          ORIGINAL_REQUEST_TEXT,
-          'ai',
-          null,
-          '1.4s',
-          JSON.stringify(seedData.briefBase),
-          JSON.stringify({}),
-          JSON.stringify({ summary: '1 explicit exclusion verified; 3 pending clarifications tracked.' }),
-          'Reply review pending',
-        ]
-      );
-
-      await tx.query(
-        `INSERT INTO project_messages (project_id, id, message_type, text, unmatched, source, fallback_reason, created_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
-         ON CONFLICT (project_id, id) DO NOTHING`,
-        [
-          DEMO_PROJECT_ID,
-          'msg_1',
-          'original',
-          ORIGINAL_REQUEST_TEXT,
-          JSON.stringify([]),
-          'ai',
-          null,
-          new Date(baseTime - 90 * 60 * 1000),
-        ]
-      );
-
-      await tx.query(
-        `INSERT INTO project_messages (project_id, id, message_type, text, unmatched, source, fallback_reason, created_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
-         ON CONFLICT (project_id, id) DO NOTHING`,
-        [
-          DEMO_PROJECT_ID,
-          'msg_2',
-          'reply',
-          FOLLOWUP_REPLY_TEXT,
-          JSON.stringify([]),
-          'ai',
-          null,
-          new Date(baseTime - 40 * 60 * 1000),
-        ]
-      );
-
-      for (let i = 0; i < seedData.requirements.length; i += 1) {
-        const r = seedData.requirements[i];
-        const first = r.evidence[0];
-        await tx.query(
-          `INSERT INTO requirements (
-             project_id, id, req_key, name, value, status, scope, lifecycle_status,
-             category, priority, confidence, notes, explanation, question,
-             source_excerpt, source_start, source_end, evidence, sort_order
-           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
-           ON CONFLICT (project_id, id) DO NOTHING`,
-          [
-            DEMO_PROJECT_ID,
-            r.id,
-            r.key,
-            r.name,
-            r.value,
-            r.status,
-            r.scope,
-            r.lifecycleStatus,
-            r.category,
-            r.priority,
-            r.confidence,
-            r.explanation,
-            r.explanation,
-            r.question || null,
-            first?.quote || null,
-            first?.start ?? null,
-            first?.end ?? null,
-            JSON.stringify(r.evidence),
-            i,
-          ]
-        );
-      }
-
-      await tx.query(
-        `INSERT INTO client_replies (id, project_id, message_id, reply_text, analysis_result, source, submitted_by, created_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
-         ON CONFLICT (id) DO NOTHING`,
-        [
-          'rep_demo_1',
-          DEMO_PROJECT_ID,
-          'msg_2',
-          FOLLOWUP_REPLY_TEXT,
-          JSON.stringify({ proposalCount: seedData.proposals.length, unmatched: [] }),
-          'ai',
-          DEMO_OWNER_ID,
-          new Date(baseTime - 40 * 60 * 1000),
-        ]
-      );
-
-      for (const p of seedData.proposals) {
-        await tx.query(
-          `INSERT INTO proposed_updates (
-             project_id, id, reply_id, message_id, req_id, proposal_type, req_key, req_name,
-             category, previous_value, previous_status, previous_quote,
-             proposed_value, proposed_status, proposed_scope, quote, source_start, source_end,
-             explanation, action, question, decision, reviewed_by, source, created_at, reviewed_at
-           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26)
-           ON CONFLICT (project_id, id) DO NOTHING`,
-          [
-            DEMO_PROJECT_ID,
-            p.id,
-            'rep_demo_1',
-            p.messageId,
-            p.reqId,
-            p.type,
-            p.key,
-            p.reqName,
-            p.category,
-            p.previousValue,
-            p.previousStatus,
-            p.previousQuote,
-            p.proposedValue,
-            p.proposedStatus,
-            p.proposedScope,
-            p.quote,
-            p.start,
-            p.end,
-            p.explanation,
-            p.action,
-            p.question,
-            p.decision,
-            p.decision === 'accepted' ? DEMO_OWNER_ID : null,
-            'ai',
-            new Date(baseTime - 40 * 60 * 1000),
-            p.decision === 'accepted' ? new Date(baseTime - 35 * 60 * 1000) : null,
-          ]
-        );
-      }
-
-      for (const h of seedData.history) {
-        await tx.query(
-          `INSERT INTO change_history (
-             id, project_id, req_id, event, old_value, new_value, source_message_id,
-             quote, actor, actor_user_id, actor_name, actor_email, proposed_by,
-             superseded, status_from, status_to, created_at
-           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
-           ON CONFLICT (id) DO NOTHING`,
-          [
-            h.id,
-            DEMO_PROJECT_ID,
-            h.reqId,
-            h.event,
-            h.oldValue,
-            h.newValue,
-            h.sourceMessageId,
-            h.quote,
-            h.actor,
-            h.actorUserId,
-            h.actorName,
-            h.actorEmail,
-            h.proposedBy || null,
-            false,
-            h.statusFrom,
-            h.statusTo,
-            new Date(baseTime + h.offsetMinutes * 60 * 1000),
-          ]
-        );
-      }
+      await insertCanonicalDemoProject(tx, seedData, baseTime);
+      await insertCanonicalDemoChildren(tx, seedData, baseTime);
     }
 
-    // Ensure owner & read-only viewer memberships exist cleanly
-    await tx.query(
-      `INSERT INTO project_members (project_id, user_id, role, added_by)
-       VALUES ($1, $2, 'owner', $2)
-       ON CONFLICT (project_id, user_id) DO NOTHING`,
-      [DEMO_PROJECT_ID, DEMO_OWNER_ID]
-    );
-
-    await tx.query(
-      `INSERT INTO project_members (project_id, user_id, role, added_by)
-       VALUES ($1, $2, 'viewer', $3)
-       ON CONFLICT (project_id, user_id) DO NOTHING`,
-      [DEMO_PROJECT_ID, DEMO_USER_ID, DEMO_OWNER_ID]
-    );
-
-    // Guarantee demo viewer can never be promoted accidentally
-    await tx.query(
-      `UPDATE project_members SET role = 'viewer' WHERE project_id = $1 AND user_id = $2 AND role <> 'viewer'`,
-      [DEMO_PROJECT_ID, DEMO_USER_ID]
-    );
+    await ensureDemoMemberships(tx);
   });
 
   return {
@@ -731,6 +529,315 @@ export async function seedDemoProject(db) {
     ownerId: DEMO_OWNER_ID,
     demoUserId: DEMO_USER_ID,
     projectId: DEMO_PROJECT_ID,
+  };
+}
+
+async function ensureDemoUsers(tx, { ownerPasswordHash, viewerPasswordHash }) {
+  await tx.query(
+    `INSERT INTO users (id, name, role, email, password_hash)
+     VALUES ($1, $2, $3, $4, $5)
+     ON CONFLICT (id) DO NOTHING`,
+    [DEMO_OWNER_ID, 'BREIFLEY Demo Curator', 'System Curator', DEMO_OWNER_EMAIL, ownerPasswordHash]
+  );
+
+  await tx.query(
+    `INSERT INTO users (id, name, role, email, password_hash)
+     VALUES ($1, $2, $3, $4, $5)
+     ON CONFLICT (id) DO NOTHING`,
+    [DEMO_USER_ID, 'Demo Visitor', 'Shared Demo Workspace', DEMO_USER_EMAIL, viewerPasswordHash]
+  );
+}
+
+async function ensureDemoMemberships(tx) {
+  await tx.query(
+    `INSERT INTO project_members (project_id, user_id, role, added_by)
+     VALUES ($1, $2, 'owner', $2)
+     ON CONFLICT (project_id, user_id) DO NOTHING`,
+    [DEMO_PROJECT_ID, DEMO_OWNER_ID]
+  );
+
+  await tx.query(
+    `INSERT INTO project_members (project_id, user_id, role, added_by)
+     VALUES ($1, $2, 'owner', $3)
+     ON CONFLICT (project_id, user_id) DO NOTHING`,
+    [DEMO_PROJECT_ID, DEMO_USER_ID, DEMO_OWNER_ID]
+  );
+
+  // Scoped strictly to DEMO_PROJECT_ID + DEMO_USER_ID so demo visitor can test all workflows (including approvals)
+  await tx.query(
+    `UPDATE project_members SET role = 'owner', updated_at = NOW()
+     WHERE project_id = $1 AND user_id = $2 AND role <> 'owner'`,
+    [DEMO_PROJECT_ID, DEMO_USER_ID]
+  );
+}
+
+const CANONICAL_SCOPE_CHECK = {
+  ok: true,
+  issues: [],
+  source: 'ai',
+  summary: '1 explicit exclusion verified; 3 pending clarifications tracked.',
+};
+
+async function insertCanonicalDemoProject(tx, seedData) {
+  await tx.query(
+    `INSERT INTO projects (
+       id, owner_id, name, category, original_request, source, fallback_reason,
+       analysis_duration, generated_brief, brief_overrides, scope_check, status, version
+     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,2)
+     ON CONFLICT (id) DO NOTHING`,
+    [
+      DEMO_PROJECT_ID,
+      DEMO_OWNER_ID,
+      'UrbanCart Online Storefront (Demo)',
+      'E-commerce',
+      ORIGINAL_REQUEST_TEXT,
+      'ai',
+      null,
+      '1.4s',
+      JSON.stringify(seedData.briefBase),
+      JSON.stringify({}),
+      JSON.stringify(CANONICAL_SCOPE_CHECK),
+      'Reply review pending',
+    ]
+  );
+}
+
+async function insertCanonicalDemoChildren(tx, seedData, baseTime) {
+  await tx.query(
+    `INSERT INTO project_messages (project_id, id, message_type, text, unmatched, source, fallback_reason, created_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+     ON CONFLICT (project_id, id) DO NOTHING`,
+    [
+      DEMO_PROJECT_ID,
+      'msg_1',
+      'original',
+      ORIGINAL_REQUEST_TEXT,
+      JSON.stringify([]),
+      'ai',
+      null,
+      new Date(baseTime - 90 * 60 * 1000),
+    ]
+  );
+
+  await tx.query(
+    `INSERT INTO project_messages (project_id, id, message_type, text, unmatched, source, fallback_reason, created_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+     ON CONFLICT (project_id, id) DO NOTHING`,
+    [
+      DEMO_PROJECT_ID,
+      'msg_2',
+      'reply',
+      FOLLOWUP_REPLY_TEXT,
+      JSON.stringify([]),
+      'ai',
+      null,
+      new Date(baseTime - 40 * 60 * 1000),
+    ]
+  );
+
+  for (let i = 0; i < seedData.requirements.length; i += 1) {
+    const r = seedData.requirements[i];
+    const first = r.evidence[0];
+    await tx.query(
+      `INSERT INTO requirements (
+         project_id, id, req_key, name, value, status, scope, lifecycle_status,
+         category, priority, confidence, notes, explanation, question,
+         source_excerpt, source_start, source_end, evidence, sort_order
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
+       ON CONFLICT (project_id, id) DO NOTHING`,
+      [
+        DEMO_PROJECT_ID,
+        r.id,
+        r.key,
+        r.name,
+        r.value,
+        r.status,
+        r.scope,
+        r.lifecycleStatus,
+        r.category,
+        r.priority,
+        r.confidence,
+        r.explanation,
+        r.explanation,
+        r.question || null,
+        first?.quote || null,
+        first?.start ?? null,
+        first?.end ?? null,
+        JSON.stringify(r.evidence),
+        i,
+      ]
+    );
+  }
+
+  await tx.query(
+    `INSERT INTO client_replies (id, project_id, message_id, reply_text, analysis_result, source, submitted_by, created_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+     ON CONFLICT (id) DO NOTHING`,
+    [
+      'rep_demo_1',
+      DEMO_PROJECT_ID,
+      'msg_2',
+      FOLLOWUP_REPLY_TEXT,
+      JSON.stringify({ proposalCount: seedData.proposals.length, unmatched: [] }),
+      'ai',
+      DEMO_OWNER_ID,
+      new Date(baseTime - 40 * 60 * 1000),
+    ]
+  );
+
+  for (const p of seedData.proposals) {
+    await tx.query(
+      `INSERT INTO proposed_updates (
+         project_id, id, reply_id, message_id, req_id, proposal_type, req_key, req_name,
+         category, previous_value, previous_status, previous_quote,
+         proposed_value, proposed_status, proposed_scope, quote, source_start, source_end,
+         explanation, action, question, decision, reviewed_by, source, created_at, reviewed_at
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26)
+       ON CONFLICT (project_id, id) DO NOTHING`,
+      [
+        DEMO_PROJECT_ID,
+        p.id,
+        'rep_demo_1',
+        p.messageId,
+        p.reqId,
+        p.type,
+        p.key,
+        p.reqName,
+        p.category,
+        p.previousValue,
+        p.previousStatus,
+        p.previousQuote,
+        p.proposedValue,
+        p.proposedStatus,
+        p.proposedScope,
+        p.quote,
+        p.start,
+        p.end,
+        p.explanation,
+        p.action,
+        p.question,
+        p.decision,
+        p.decision === 'accepted' ? DEMO_OWNER_ID : null,
+        'ai',
+        new Date(baseTime - 40 * 60 * 1000),
+        p.decision === 'accepted' ? new Date(baseTime - 35 * 60 * 1000) : null,
+      ]
+    );
+  }
+
+  for (const h of seedData.history) {
+    await tx.query(
+      `INSERT INTO change_history (
+         id, project_id, req_id, event, old_value, new_value, source_message_id,
+         quote, actor, actor_user_id, actor_name, actor_email, proposed_by,
+         superseded, status_from, status_to, created_at
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
+       ON CONFLICT (id) DO NOTHING`,
+      [
+        h.id,
+        DEMO_PROJECT_ID,
+        h.reqId,
+        h.event,
+        h.oldValue,
+        h.newValue,
+        h.sourceMessageId,
+        h.quote,
+        h.actor,
+        h.actorUserId,
+        h.actorName,
+        h.actorEmail,
+        h.proposedBy || null,
+        false,
+        h.statusFrom,
+        h.statusTo,
+        new Date(baseTime + h.offsetMinutes * 60 * 1000),
+      ]
+    );
+  }
+}
+
+/**
+ * Safely restore ONLY the dedicated demo project (`proj_breifley_demo`) and its child rows
+ * back to the canonical pristine UrbanCart state inside a transaction, bumping `projects.version`
+ * so any stale client autosave receives 409 VERSION_CONFLICT instead of overwriting reset state.
+ */
+export async function resetDemoProject(db) {
+  if (!db || !db.isConfigured) {
+    throw new AppError(503, 'DATABASE_UNAVAILABLE', 'Database is not configured for demo workspace.');
+  }
+
+  const existingUsers = await db.query('SELECT COUNT(*)::int AS u_count FROM users WHERE id IN ($1, $2)', [
+    DEMO_OWNER_ID,
+    DEMO_USER_ID,
+  ]);
+  let ownerPasswordHash = '';
+  let viewerPasswordHash = '';
+  if (Number(existingUsers.rows[0]?.u_count || 0) < 2) {
+    [ownerPasswordHash, viewerPasswordHash] = await Promise.all([
+      hashRandomPassword(),
+      hashRandomPassword(),
+    ]);
+  }
+
+  const seedData = buildDemoSeedData();
+  const baseTime = Date.now();
+
+  const nextVersion = await db.withTransaction(async (tx) => {
+    if (ownerPasswordHash && viewerPasswordHash) {
+      await ensureDemoUsers(tx, { ownerPasswordHash, viewerPasswordHash });
+    }
+
+    const locked = await tx.query('SELECT id, version FROM projects WHERE id = $1 FOR UPDATE', [DEMO_PROJECT_ID]);
+    let versionAfterReset = 2;
+
+    if (locked.rows.length === 0) {
+      await insertCanonicalDemoProject(tx, seedData);
+    } else {
+      // Strictly scope all deletes and updates to DEMO_PROJECT_ID only
+      await tx.query('DELETE FROM proposed_updates WHERE project_id = $1', [DEMO_PROJECT_ID]);
+      await tx.query('DELETE FROM client_replies WHERE project_id = $1', [DEMO_PROJECT_ID]);
+      await tx.query('DELETE FROM change_history WHERE project_id = $1', [DEMO_PROJECT_ID]);
+      await tx.query('DELETE FROM requirements WHERE project_id = $1', [DEMO_PROJECT_ID]);
+      await tx.query('DELETE FROM project_messages WHERE project_id = $1', [DEMO_PROJECT_ID]);
+
+      const updated = await tx.query(
+        `UPDATE projects
+         SET name = $2,
+             category = $3,
+             original_request = $4,
+             source = 'ai',
+             fallback_reason = NULL,
+             analysis_duration = '1.4s',
+             generated_brief = $5,
+             brief_overrides = $6,
+             scope_check = $7,
+             status = 'Reply review pending',
+             version = version + 1,
+             updated_at = NOW()
+         WHERE id = $1
+         RETURNING version`,
+        [
+          DEMO_PROJECT_ID,
+          'UrbanCart Online Storefront (Demo)',
+          'E-commerce',
+          ORIGINAL_REQUEST_TEXT,
+          JSON.stringify(seedData.briefBase),
+          JSON.stringify({}),
+          JSON.stringify(CANONICAL_SCOPE_CHECK),
+        ]
+      );
+      versionAfterReset = Number(updated.rows[0]?.version || 2);
+    }
+
+    await insertCanonicalDemoChildren(tx, seedData, baseTime);
+    await ensureDemoMemberships(tx);
+    return versionAfterReset;
+  });
+
+  return {
+    reset: true,
+    projectId: DEMO_PROJECT_ID,
+    version: nextVersion,
   };
 }
 

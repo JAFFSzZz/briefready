@@ -30,6 +30,7 @@ import {
   Wand2,
 } from 'lucide-react';
 import CopyButton from '../components/CopyButton';
+import InfoTooltip from '../components/ui/InfoTooltip';
 import DeliverablesChecklist from '../components/DeliverablesChecklist';
 import EmptyState from '../components/EmptyState';
 import SegmentedBar from '../components/ui/SegmentedBar';
@@ -74,7 +75,8 @@ export default function Dashboard() {
   const { projects, projectsLoading, activeProject, settings, setActiveId, addProject, deleteProject } = useProjects();
   const { isDemo } = useAuth();
   const { toast } = useToast();
-  const readOnly = isProjectReadOnly({ isDemo, project: activeProject });
+  const readOnly = isProjectReadOnly({ project: activeProject });
+  const canCreateProject = !isDemo && !readOnly;
 
   const [draftText, setDraftText] = useState(activeProject?.messages?.[0]?.text || EXAMPLE_PRESETS[0].text);
   const [category, setCategory] = useState(activeProject?.category || 'E-commerce');
@@ -288,12 +290,12 @@ export default function Dashboard() {
         {isDemo ? (
           <div className="card p-8 text-center">
             <p className="text-sm font-semibold text-ink">
-              {projectsLoading ? 'Loading read-only demo project…' : 'Demo project unavailable right now'}
+              {projectsLoading ? 'Loading demo workspace…' : 'Demo project unavailable right now'}
             </p>
             <p className="mx-auto mt-2 max-w-md text-xs text-muted">
               {projectsLoading
                 ? 'Fetching the preloaded UrbanCart demonstration workspace.'
-                : 'Demo mode is strictly read-only. Create a free account to analyze custom client requests.'}
+                : 'Use Reset Demo Data above to restore UrbanCart, or create a free account to analyze custom client requests.'}
             </p>
           </div>
         ) : (
@@ -400,16 +402,16 @@ export default function Dashboard() {
               )
             )}
 
-            <Link to="/app/scopeguard" className="btn-secondary btn-sm !py-2">
+            <Link to="/app/scopeguard" className="btn-secondary btn-sm !py-2" title="Review confirmed, pending, and excluded requirements">
               <ShieldCheck className="h-3.5 w-3.5 text-muted" />
               ScopeGuard
             </Link>
 
-            <Link to="/app/replies" className="btn-ghost btn-sm !py-2">
+            <Link to="/app/replies" className="btn-ghost btn-sm !py-2" title="Convert client feedback into proposed scope changes">
               <MessageSquare className="h-3.5 w-3.5" />
               Client Replies
               {stats.pendingProposals > 0 && (
-                <span className="rounded-full bg-[#F4B544]/20 px-1.5 py-0.2 text-[10px] font-semibold tabular-nums text-[#F4B544]">
+                <span className="rounded-full bg-[#F4B544]/20 px-1.5 py-0.2 text-[11px] font-semibold tabular-nums text-[#F4B544]">
                   {stats.pendingProposals}
                 </span>
               )}
@@ -435,8 +437,10 @@ export default function Dashboard() {
                 onOpenEvidence={handleSentinelOpenEvidence}
               />
             </Suspense>
-            <div className="pointer-events-none absolute bottom-2.5 left-3.5 right-3.5 z-10 flex items-center justify-between text-[11px]">
-              <span className="font-medium text-ink/90">Scope Sentinel</span>
+            <div className="pointer-events-none absolute bottom-2.5 left-3.5 right-3.5 z-10 flex items-center justify-between text-xs">
+              <span className="inline-flex items-center gap-1.5 font-medium text-ink/90">
+                <span>Scope Sentinel</span>
+              </span>
               <span className="tabular-nums text-muted">
                 {analyzing ? 'Scanning…' : `${verifiedQuoteCount} quotes · ${stats.confirmed}/${activeTotal} confirmed`}
               </span>
@@ -486,11 +490,15 @@ export default function Dashboard() {
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
               <span className="text-xs font-medium text-muted">Scope readiness</span>
+              <InfoTooltip
+                label="About scope readiness"
+                text="Live score from confirmed deliverables vs unresolved gaps, vague terms, pending proposals, and conflicts for this active project."
+              />
               <button
                 type="button"
                 onClick={() => setShowFormula((v) => !v)}
                 aria-expanded={showFormula}
-                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-muted transition hover:bg-white/[0.06] hover:text-ink"
+                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-muted transition hover:bg-white/[0.06] hover:text-ink"
                 title="View documented readiness formula"
               >
                 <Info className="h-3 w-3" />
@@ -528,13 +536,12 @@ export default function Dashboard() {
           </div>
 
           {showFormula && (
-            <div className="mt-2.5 rounded-lg border border-edge bg-panel/90 p-2.5 text-[11px] leading-relaxed text-muted">
-              <p className="font-mono text-[10.5px] text-ink">
-                clamp(12..98, 45 + 10×{stats.confirmed} − 5×{stats.unclear} − 2.5×{stats.missing}
-                {stats.conflict ? ` − 12×${stats.conflict}` : ''}) = {readiness.score}
+            <div className="mt-2.5 rounded-lg border border-edge bg-panel/90 p-2.5 text-xs leading-relaxed text-muted">
+              <p className="font-mono text-[11px] text-ink">
+                score = clamp(5..98, coverageScore(20..95) − criticalPenalty(0..25) − conflictPenalty) = {readiness.score}/100
               </p>
               <p className="mt-1">
-                Weighted completeness index derived from active items (48+ Medium, 78+ Low Risk with zero conflicts). Does not replace client sign-off.
+                Calculated by shared <code className="text-ink">computeReadiness()</code>: weights confirmed vs open/deferred/conflicting items and caps at 65 while pending proposals or 2+ critical gaps remain (48+ Medium Risk, 78+ Low Risk with zero open proposals/conflicts).
               </p>
             </div>
           )}
@@ -544,7 +551,7 @@ export default function Dashboard() {
         <div className="p-4 sm:px-5 lg:col-span-3">
           <div className="flex items-baseline justify-between gap-2">
             <span className="text-xs font-medium text-muted">Workspace totals</span>
-            <span className="text-[11px] text-muted">Saved locally</span>
+            <span className="text-xs text-muted">Active workspace</span>
           </div>
           <div className="mt-3 flex items-center justify-between gap-3 tabular-nums">
             <div>
@@ -572,6 +579,10 @@ export default function Dashboard() {
         <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
           <div className="flex items-center gap-2 text-xs text-muted">
             <span className="font-medium text-ink">Workspace view</span>
+            <InfoTooltip
+              label="About workspace view"
+              text="Toggle between the 7-stage verification pipeline and interactive 3D constellation of project requirements."
+            />
             <span>· Switch between the 7-stage execution pipeline and live 3D scope topology</span>
           </div>
           <SegmentedControl
@@ -629,9 +640,13 @@ export default function Dashboard() {
               <div className="flex items-center gap-2">
                 <MessageSquareText className="h-4 w-4 text-[#F21D36]" />
                 <h2 className="text-[15px] font-semibold tracking-tight text-ink">Original client request</h2>
+                <InfoTooltip
+                  label="About Analyze Brief"
+                  text="Extract requirements and supporting evidence from the client's brief."
+                />
               </div>
 
-              {!readOnly && (
+              {canCreateProject && (
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
@@ -674,7 +689,7 @@ export default function Dashboard() {
               )}
             </div>
 
-            {(editing || !isDraftSynced) && !readOnly ? (
+            {(editing || !isDraftSynced) && canCreateProject ? (
               <textarea
                 value={draftText}
                 onChange={(e) => {
@@ -688,12 +703,12 @@ export default function Dashboard() {
             ) : (
               <div
                 onClick={() => {
-                  if (!readOnly) setEditing(true);
+                  if (canCreateProject) setEditing(true);
                 }}
-                title={readOnly ? 'Click a highlighted phrase to inspect evidence' : 'Click a highlighted phrase to inspect, or empty space to edit'}
+                title={canCreateProject ? 'Click a highlighted phrase to inspect, or empty space to edit' : 'Click a highlighted phrase to inspect evidence'}
                 className={cx(
                   'surface-box min-h-[118px] p-4 transition hover:border-[#F21D36]/45',
-                  !readOnly && 'cursor-text'
+                  canCreateProject && 'cursor-text'
                 )}
               >
                 <p className="whitespace-pre-wrap text-[15px] leading-8 text-ink">
@@ -734,7 +749,7 @@ export default function Dashboard() {
               </p>
             )}
 
-            {!readOnly && (
+            {canCreateProject && (
               <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-3">
                   <div className="relative flex items-center">

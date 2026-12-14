@@ -462,3 +462,49 @@ test('Cross-origin auth: HTTPS cookies include SameSite=None; Secure; Partitione
     await srv.close();
   }
 });
+
+test('Project Brief metadata PATCH persists briefOverrides + version across reload and enforces OCC for the target project', async () => {
+  const srv = await createTestHarness({ llmCall: MOCK_ANALYSIS_LLM });
+  try {
+    const alice = createClient(srv.baseUrl);
+    await registerAndLogin(alice, { email: 'brief-persist@example.com' });
+
+    const created = await alice.post('/api/analyze', {
+      name: 'Alpha Brief Project',
+      category: 'Website',
+      text: 'Need a website for our studio.',
+      persist: true,
+    });
+    assert.equal(created.status, 201);
+    const proj = created.data.project;
+
+    const patchRes = await alice.patch(`/api/projects/${proj.id}`, {
+      name: 'Alpha Brief Project (Edited)',
+      briefOverrides: { overview: 'Confirmed overview saved via autosave.' },
+      expectedVersion: proj.version,
+    });
+    assert.equal(patchRes.status, 200);
+    assert.equal(patchRes.data.project.id, proj.id);
+    assert.equal(patchRes.data.project.version, 2);
+    assert.equal(patchRes.data.project.briefOverrides.overview, 'Confirmed overview saved via autosave.');
+
+    // Stale expectedVersion must return 409 without overwriting saved briefOverrides
+    const staleRes = await alice.patch(`/api/projects/${proj.id}`, {
+      name: 'Stale Overwrite Attempt',
+      briefOverrides: { overview: 'Should be rejected' },
+      expectedVersion: 1,
+    });
+    assert.equal(staleRes.status, 409);
+    assert.equal(staleRes.data.code, 'VERSION_CONFLICT');
+
+    // Simulate full page reload via GET /api/projects and GET /api/projects/:id
+    const listAfterReload = await alice.get('/api/projects');
+    assert.equal(listAfterReload.status, 200);
+    const reloaded = listAfterReload.data.projects.find((p) => p.id === proj.id);
+    assert.equal(reloaded.name, 'Alpha Brief Project (Edited)');
+    assert.equal(reloaded.version, 2);
+    assert.equal(reloaded.briefOverrides.overview, 'Confirmed overview saved via autosave.');
+  } finally {
+    await srv.close();
+  }
+});

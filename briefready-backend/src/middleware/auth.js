@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { AppError } from '../utils/errors.js';
+import { DEMO_PROJECT_ID, DEMO_USER_ID } from '../db/seedDemo.js';
 
 export const SESSION_COOKIE = 'br_session';
 export const CSRF_COOKIE = 'br_csrf';
@@ -79,17 +80,38 @@ export function requireAuth(req, _res, next) {
   return next();
 }
 
-export function requireWritableUser(req, _res, next) {
-  if (req.user?.isDemo) {
+export function isDemoSession(req) {
+  return Boolean(req?.user?.id && req.user.id === DEMO_USER_ID);
+}
+
+export function requireNonDemo(req, _res, next) {
+  if (isDemoSession(req)) {
     return next(
       new AppError(
         403,
-        'DEMO_READ_ONLY',
-        'Demo mode is strictly read-only. Create a free account to analyze requests, edit scope, or save projects.'
+        'DEMO_SCOPE_RESTRICTED',
+        'Demo visitors share the UrbanCart demo workspace. Create a free account to create or delete separate projects.'
       )
     );
   }
   return next();
+}
+
+export function requireDemoProjectScope(getTargetProjectId) {
+  return (req, _res, next) => {
+    if (!isDemoSession(req)) return next();
+    const targetId = typeof getTargetProjectId === 'function' ? getTargetProjectId(req) : '';
+    if (targetId !== DEMO_PROJECT_ID) {
+      return next(
+        new AppError(
+          403,
+          'DEMO_SCOPE_RESTRICTED',
+          'Demo sessions can only modify the dedicated UrbanCart demo project.'
+        )
+      );
+    }
+    return next();
+  };
 }
 
 export function requireCsrf(req, _res, next) {

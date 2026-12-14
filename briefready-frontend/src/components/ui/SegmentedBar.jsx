@@ -4,12 +4,13 @@ import { cx } from '../../utils/helpers';
  * Reusable proportional multi-segment distribution bar.
  * segments: Array<{ value: number, colorClass: string, label: string }>
  */
-export default function SegmentedBar({ segments, heightClass = 'h-2', rounded = true, className = '' }) {
+export default function SegmentedBar({ segments = [], heightClass = 'h-2', rounded = true, className = '' }) {
+  const safeSegments = Array.isArray(segments) ? segments : [];
   const total = Math.max(
     1,
-    segments.reduce((sum, s) => sum + Math.max(0, Number(s.value) || 0), 0)
+    safeSegments.reduce((sum, s) => sum + Math.max(0, Number(s.value) || 0), 0)
   );
-  const ariaLabel = segments.map((s) => `${s.value} ${s.label}`).join(', ');
+  const ariaLabel = safeSegments.map((s) => `${s.value} ${s.label}`).join(', ');
 
   return (
     <div
@@ -22,7 +23,7 @@ export default function SegmentedBar({ segments, heightClass = 'h-2', rounded = 
         className
       )}
     >
-      {segments.map((seg) => {
+      {safeSegments.map((seg) => {
         const pct = (Math.max(0, Number(seg.value) || 0) / total) * 100;
         return (
           <div

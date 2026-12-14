@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { effectiveBrief } from '../src/utils/brief.js';
 import { createSerializedBriefSaver } from '../src/utils/briefAutosave.js';
 
 function makeBaseProject(overrides = {}) {
@@ -157,4 +158,93 @@ test('Brief autosave preserves draft, disables retries, and surfaces 409/403/404
       saver.dispose();
     }
   }
+});
+
+test('React StrictMode remount (dispose + activate) does not disable autosave and persists edits for reload', async () => {
+  const initial = makeBaseProject({ id: 'proj_strict_repro', version: 1 });
+  const savedStore = new Map([[initial.id, initial]]);
+  const calls = [];
+
+  const saver = createSerializedBriefSaver({
+    initialProject: initial,
+    debounceMs: 15,
+    saveRemote: async (id, payload) => {
+      calls.push({ id, ...payload });
+      const cur = savedStore.get(id);
+      const updated = {
+        ...cur,
+        name: payload.name,
+        briefOverrides: payload.briefOverrides,
+        version: cur.version + 1,
+      };
+      savedStore.set(id, updated);
+      return { project: updated };
+    },
+  });
+
+  // Simulate React 18 StrictMode double-invoke: mount -> cleanup dispose -> remount activate
+  saver.activate();
+  saver.dispose({ flushPending: true });
+  assert.equal(calls.length, 0, 'Simulated StrictMode cleanup on clean draft must not send PATCH');
+  saver.activate();
+
+  try {
+    saver.updateDraft({ ...saver.getSnapshot().draft, overview: 'Persisted across StrictMode & reload' });
+    assert.equal(saver.getSnapshot().saveState, 'saving', 'Must never display saved while debounce is pending');
+
+    await new Promise((r) => setTimeout(r, 45));
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].id, 'proj_strict_repro');
+    assert.equal(calls[0].expectedVersion, 1);
+    assert.equal(saver.getSnapshot().saveState, 'saved');
+    assert.equal(saver.getSnapshot().project.version, 2);
+
+    // Simulate full page reload hydrating from backend store into effectiveBrief()
+    const reloaded = savedStore.get('proj_strict_repro');
+    assert.equal(effectiveBrief(reloaded).overview, 'Persisted across StrictMode & reload');
+  } finally {
+    saver.dispose();
+  }
+});
+
+test('Autosave refuses to mark saved when response lacks confirmed project object, and flushes dirty draft on unmount', async () => {
+  // 1. Missing project object in response must surface error, never fake saved
+  const badResSaver = createSerializedBriefSaver({
+    initialProject: makeBaseProject({ version: 1 }),
+    debounceMs: 10,
+    saveRemote: async () => ({ ok: true }),
+  });
+
+  badResSaver.updateDraft({ ...badResSaver.getSnapshot().draft, overview: 'Draft kept on invalid response' });
+  await new Promise((r) => setTimeout(r, 35));
+  assert.equal(badResSaver.getSnapshot().saveState, 'error');
+  assert.equal(badResSaver.getSnapshot().draft.overview, 'Draft kept on invalid response');
+  badResSaver.dispose();
+
+  // 2. Navigating away before debounce fires flushes dirty edit and updates synced project callback
+  const initial = makeBaseProject({ id: 'proj_unmount_flush', version: 1 });
+  const synced = [];
+  const stateAfterDispose = [];
+  let mounted = true;
+  const unmountSaver = createSerializedBriefSaver({
+    initialProject: initial,
+    debounceMs: 200,
+    saveRemote: async (id, payload) => ({
+      project: { ...initial, id, name: payload.name, briefOverrides: payload.briefOverrides, version: 2 },
+    }),
+    onProjectSynced: (p) => synced.push(p),
+    onStateChange: (s) => {
+      if (!mounted) stateAfterDispose.push(s);
+    },
+  });
+
+  unmountSaver.updateDraft({ ...unmountSaver.getSnapshot().draft, overview: 'Flushed on route change' });
+  mounted = false;
+  unmountSaver.dispose({ flushPending: true });
+  await new Promise((r) => setTimeout(r, 25));
+
+  assert.equal(synced.length, 1);
+  assert.equal(synced[0].version, 2);
+  assert.equal(synced[0].briefOverrides.overview, 'Flushed on route change');
+  assert.equal(stateAfterDispose.length, 0, 'Must not emit local state changes after unmount');
 });

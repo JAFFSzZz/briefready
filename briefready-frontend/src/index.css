@@ -10,7 +10,7 @@ html.dark {
   --bg-elevated: 32 32 39;
   --border-color: 46 46 55;
   --text-primary: 245 245 247;
-  --text-secondary: 176 176 188;
+  --text-secondary: 192 192 204;
   color-scheme: dark;
 }
 
@@ -21,7 +21,7 @@ html.light {
   --bg-elevated: 241 241 245;
   --border-color: 228 228 234;
   --text-primary: 17 17 21;
-  --text-secondary: 90 90 102;
+  --text-secondary: 78 78 90;
   color-scheme: light;
 }
 
@@ -86,11 +86,11 @@ html.light {
     background-color: rgb(var(--bg-surface));
     border-color: rgb(var(--border-color));
     color: rgb(var(--text-primary));
-    @apply w-full rounded-xl border px-3.5 py-2.5 text-sm placeholder:text-muted/70 transition focus:border-[#F21D36] focus:ring-2 focus:ring-[#F21D36]/20;
+    @apply w-full rounded-xl border px-3.5 py-2.5 text-sm placeholder:text-muted/85 transition focus:border-[#F21D36] focus:ring-2 focus:ring-[#F21D36]/20;
   }
   .label {
     color: rgb(var(--text-primary));
-    @apply mb-1.5 block text-xs font-medium opacity-90;
+    @apply mb-1.5 block text-xs font-medium;
   }
   .skeleton {
     background: linear-gradient(90deg, rgba(255, 255, 255, 0.03) 25%, rgba(255, 255, 255, 0.08) 50%, rgba(255, 255, 255, 0.03) 75%);

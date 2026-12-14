@@ -305,12 +305,15 @@ export function redactPersonalData(text) {
     .replace(/\b(?:Mr\.|Mrs\.|Ms\.|Dr\.)\s+[A-Z][a-z]+(?:\s+[A-Z][a-z]+)?/g, '[REDACTED NAME]');
 }
 
-/** Shared read-only workspace guard for Demo Mode and viewer memberships. */
-export function isProjectReadOnly({ isDemo = false, project = null } = {}) {
-  return Boolean(isDemo || project?.currentUserRole === 'viewer');
+/**
+ * Shared read-only guard derived from server-returned membership role (`viewer`),
+ * never from a client-supplied `isDemo` flag.
+ */
+export function isProjectReadOnly({ project = null } = {}) {
+  return project?.currentUserRole === 'viewer';
 }
 
-/** Only interactive normal workspaces may trigger the empty-state demo analysis shortcut. */
+/** Only non-demo workspaces with editable permissions may launch new project analysis creation. */
 export function canRunDashboardDemoFallback({ isDemo = false, project = null } = {}) {
-  return !isProjectReadOnly({ isDemo, project });
+  return !isDemo && !isProjectReadOnly({ project });
 }

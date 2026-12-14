@@ -63,6 +63,9 @@ export function getConfig(overrides = {}) {
   const authRateLimitWindowMs = Math.max(1000, Number(env.AUTH_RATE_LIMIT_WINDOW_MS) || 15 * 60 * 1000);
   const demoRateLimitMax = Math.max(3, Number(env.DEMO_RATE_LIMIT_MAX) || 20);
   const demoRateLimitWindowMs = Math.max(1000, Number(env.DEMO_RATE_LIMIT_WINDOW_MS) || 15 * 60 * 1000);
+  const demoAiRateLimitMax = Math.max(2, Number(env.DEMO_AI_RATE_LIMIT_MAX) || 15);
+  const demoAiRateLimitWindowMs = Math.max(1000, Number(env.DEMO_AI_RATE_LIMIT_WINDOW_MS) || 15 * 60 * 1000);
+  const demoResetRateLimitMax = Math.max(2, Number(env.DEMO_RESET_RATE_LIMIT_MAX) || 10);
 
   return {
     nodeEnv,
@@ -86,5 +89,8 @@ export function getConfig(overrides = {}) {
     authRateLimitWindowMs,
     demoRateLimitMax,
     demoRateLimitWindowMs,
+    demoAiRateLimitMax,
+    demoAiRateLimitWindowMs,
+    demoResetRateLimitMax,
   };
 }

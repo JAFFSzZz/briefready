@@ -18,6 +18,7 @@ import {
   UserCheck,
 } from 'lucide-react';
 import Logo from '../components/Logo';
+import InfoTooltip from '../components/ui/InfoTooltip';
 import ScopeWorkflowDiagram from '../components/workflow/ScopeWorkflowDiagram';
 import { Scroll3DUnfold, ScrollProgressLaser } from '../components/motion/Scroll3D';
 import { prefersReducedMotion } from '../components/three/WebGLErrorBoundary';
@@ -186,6 +187,25 @@ export default function Landing() {
 
   const demoStats = useMemo(() => projectStats(demoProject), [demoProject]);
   const demoReadiness = useMemo(() => computeReadiness(demoProject), [demoProject]);
+  const storyScenes = useMemo(
+    () =>
+      STORY_SCENES.map((sc) => {
+        if (sc.id === 'scene-verification') {
+          return {
+            ...sc,
+            evidence: `${demoStats.confirmed} Confirmed · ${demoStats.unclear} Unclear · ${demoStats.missing} Missing — every extracted quote linked by exact character offsets`,
+          };
+        }
+        if (sc.id === 'scene-brief') {
+          return {
+            ...sc,
+            evidence: `Readiness ${demoReadiness.score}/100 (${demoReadiness.riskLabel} · Initial sample) · Editable Brief + Deliverables Checklist + Reply Diffs`,
+          };
+        }
+        return sc;
+      }),
+    [demoStats, demoReadiness]
+  );
 
   useEffect(() => {
     const updateProgress = () => {
@@ -372,7 +392,7 @@ export default function Landing() {
                 className="btn-primary !px-6 !py-3 text-sm font-semibold"
               >
                 {demoLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
-                {demoLoading ? 'Loading Demo…' : 'Try Demo (Read-only)'}
+                {demoLoading ? 'Loading Demo…' : 'Try Live Demo'}
               </button>
               <Link to="/app" className="btn-secondary !px-5 !py-3 text-sm font-semibold">
                 {user ? 'Open Workspace' : 'Sign In / Workspace'}
@@ -397,10 +417,10 @@ export default function Landing() {
               </p>
             )}
 
-            <div className="mt-10 flex flex-wrap items-center gap-x-7 gap-y-3 border-t border-edge/80 pt-5">
+            <div className="mt-10 flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-edge/80 pt-5">
               <div>
                 <p className="text-xl font-semibold tabular-nums text-[#25D98A]">{demoStats.confirmed}</p>
-                <p className="text-xs text-muted">Confirmed facts (demo)</p>
+                <p className="text-xs text-muted">Confirmed facts (sample)</p>
               </div>
               <div className="h-7 w-px bg-edge" />
               <div>
@@ -414,8 +434,26 @@ export default function Landing() {
               </div>
               <div className="hidden h-7 w-px bg-edge sm:block" />
               <div>
-                <p className="text-xl font-semibold tabular-nums text-ink">{demoReadiness.score}/100</p>
-                <p className="text-xs text-muted">Scope readiness</p>
+                <div className="flex items-center gap-2">
+                  <p className="text-xl font-semibold tabular-nums text-ink">{demoReadiness.score}/100</p>
+                  <span
+                    className={cx(
+                      'rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset',
+                      demoReadiness.riskTone === 'green' && 'bg-[#25D98A]/12 text-[#25D98A] ring-[#25D98A]/30',
+                      demoReadiness.riskTone === 'amber' && 'bg-[#F4B544]/12 text-[#F4B544] ring-[#F4B544]/30',
+                      demoReadiness.riskTone === 'red' && 'bg-[#F21D36]/14 text-[#FF6678] ring-[#F21D36]/35'
+                    )}
+                  >
+                    {demoReadiness.riskLabel}
+                  </span>
+                </div>
+                <p className="mt-0.5 inline-flex items-center gap-1.5 text-xs text-muted">
+                  <span>Sample intake readiness</span>
+                  <InfoTooltip
+                    label="About sample intake readiness"
+                    text="Calculated dynamically from the unclarified two-sentence starter message below before client follow-up. Clicking Try Live Demo opens the post-reply UrbanCart project with higher readiness."
+                  />
+                </p>
               </div>
             </div>
           </div>
@@ -433,7 +471,7 @@ export default function Landing() {
               title="Click to pulse Scope Sentinel scan"
               className="absolute right-2 top-3 z-10 inline-flex flex-col items-start gap-0.5 rounded-xl border border-edge/90 bg-surface/85 px-3 py-1.5 text-left backdrop-blur-md transition hover:border-[#F21D36]/50 hover:bg-surface"
             >
-              <span className="text-[10.5px] font-semibold text-muted">Scope Sentinel</span>
+              <span className="text-[11.5px] font-semibold text-muted">Scope Sentinel</span>
               <span className="inline-flex items-center gap-1.5 text-xs font-medium text-ink">
                 <span className="h-1.5 w-1.5 rounded-full bg-[#25D98A] shadow-[0_0_8px_#25D98A]" />
                 Tracking cursor · Click to scan
@@ -452,7 +490,7 @@ export default function Landing() {
 
           {/* SCENES 02 -> 06 EDITORIAL SCROLL CHAPTERS (Left column alongside pinned 3D stage) */}
           <div className="space-y-12 py-4 lg:col-span-6 lg:col-start-1 lg:row-start-2 lg:space-y-24 lg:py-8">
-            {STORY_SCENES.map((sc) => {
+            {storyScenes.map((sc) => {
               const Icon = sc.icon;
               const isCurrent = activeSectionId === sc.id;
               return (

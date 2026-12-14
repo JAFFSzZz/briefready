@@ -10,6 +10,7 @@ import {
   History,
   LayoutDashboard,
   LayoutGrid,
+  Loader2,
   Lock,
   LogIn,
   LogOut,
@@ -19,6 +20,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
+  RotateCcw,
   Search,
   Settings,
   ShieldCheck,
@@ -52,6 +54,7 @@ export default function AppLayout() {
   const [collapsed, setCollapsed] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [importingLegacy, setImportingLegacy] = useState(false);
+  const [resettingDemo, setResettingDemo] = useState(false);
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const { user, isDemo, authLoading, logout } = useAuth();
@@ -60,6 +63,7 @@ export default function AppLayout() {
     projects,
     projectsError,
     setActiveId,
+    resetDemoProject,
     legacyProjects,
     importLegacyProjects,
     dismissLegacyProjects,
@@ -93,29 +97,29 @@ export default function AppLayout() {
   const pendingReplies = activeStats?.pendingProposals || 0;
 
   const WORKSPACE_NAV = [
-    { to: '/app', label: 'Dashboard', icon: LayoutDashboard, end: true },
-    { to: analysisPath, label: 'Analysis Workspace', icon: FileSearch, matchPrefix: '/app/analysis' },
-    { to: '/app/scopeguard', label: 'ScopeGuard', icon: ShieldCheck },
-    { to: '/app/briefs', label: 'Project Brief', icon: FileText },
-    { to: '/app/replies', label: 'Client Replies', icon: MessageSquare, badge: pendingReplies > 0 ? pendingReplies : null },
+    { to: '/app', label: 'Dashboard', icon: LayoutDashboard, end: true, tip: 'Overview of active project readiness, scope risks, and next actions.' },
+    { to: analysisPath, label: 'Analysis Workspace', icon: FileSearch, matchPrefix: '/app/analysis', tip: 'Extract requirements and supporting evidence from the client brief.' },
+    { to: '/app/scopeguard', label: 'ScopeGuard', icon: ShieldCheck, tip: 'Review confirmed, pending, and excluded requirements.' },
+    { to: '/app/briefs', label: 'Project Brief', icon: FileText, tip: 'Review and refine the structured project agreement.' },
+    { to: '/app/replies', label: 'Client Replies', icon: MessageSquare, badge: pendingReplies > 0 ? pendingReplies : null, tip: 'Convert client feedback into proposed scope changes.' },
   ];
 
   const LIBRARY_NAV = [
-    { to: '/app/templates', label: 'Templates', icon: LayoutGrid },
-    { to: '/app/history', label: 'History', icon: History, count: projects.length || null },
-    { to: '/app/settings', label: 'Settings', icon: Settings },
+    { to: '/app/templates', label: 'Templates', icon: LayoutGrid, tip: 'Explore starter client requests for scope analysis.' },
+    { to: '/app/history', label: 'History', icon: History, count: projects.length || null, tip: 'Track approved changes to project scope and saved analyses.' },
+    { to: '/app/settings', label: 'Settings', icon: Settings, tip: 'Configure theme, editor preferences, and backend connection.' },
   ];
 
   const isLight = settings.theme === 'light';
   const toggleTheme = () => updateSettings({ theme: isLight ? 'dark' : 'light' });
   const currentSection = routeTitle(pathname);
 
-  const renderNavItem = ({ to, label, icon: Icon, end, matchPrefix, badge, count }) => (
+  const renderNavItem = ({ to, label, icon: Icon, end, matchPrefix, badge, count, tip }) => (
     <NavLink
       key={label}
       to={to}
       end={end}
-      title={collapsed ? label : undefined}
+      title={tip || label}
       className={({ isActive }) => {
         const active = isActive || (matchPrefix && pathname.startsWith(matchPrefix));
         return cx(
@@ -161,8 +165,8 @@ export default function AppLayout() {
 
   if (authLoading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-canvas p-6 text-xs text-muted">
-        Verifying authenticated session…
+      <div className="flex min-h-screen items-center justify-center bg-canvas p-6 text-sm text-muted">
+        Verifying BREIFLEY session…
       </div>
     );
   }
@@ -215,7 +219,7 @@ export default function AppLayout() {
 
         {isDemo ? (
           <div
-            title="New Analysis disabled in read-only demo mode"
+            title="Creating separate projects is disabled in the shared demo workspace"
             className={cx(
               'mb-4 flex w-full cursor-not-allowed items-center justify-center gap-2 rounded-xl border border-edge bg-panel/70 px-3 py-2 text-[13px] font-medium text-muted opacity-75',
               collapsed && 'lg:px-0'
@@ -240,12 +244,12 @@ export default function AppLayout() {
 
         <div className="flex-1 space-y-4 overflow-y-auto pr-0.5">
           <div>
-            {!collapsed && <p className="mb-1 px-3 text-[11px] font-medium text-muted/70">Workspace</p>}
+            {!collapsed && <p className="mb-1 px-3 text-[11.5px] font-semibold text-muted">Workspace</p>}
             <nav className="space-y-0.5">{WORKSPACE_NAV.map(renderNavItem)}</nav>
           </div>
 
           <div>
-            {!collapsed && <p className="mb-1 px-3 text-[11px] font-medium text-muted/70">Library</p>}
+            {!collapsed && <p className="mb-1 px-3 text-[11.5px] font-semibold text-muted">Library</p>}
             <nav className="space-y-0.5">{LIBRARY_NAV.map(renderNavItem)}</nav>
           </div>
         </div>
@@ -279,7 +283,7 @@ export default function AppLayout() {
                     </span>
                     <div className="min-w-0">
                       <p className="truncate text-xs font-medium text-ink">{user.name}</p>
-                      <p className="truncate text-[10.5px] text-muted">{user.email}</p>
+                      <p className="truncate text-[11.5px] text-muted">{user.email}</p>
                     </div>
                   </div>
                   <button
@@ -355,13 +359,13 @@ export default function AppLayout() {
               <ChevronRight className="hidden h-3.5 w-3.5 text-muted/60 sm:inline" />
               <span className="font-semibold text-ink">{currentSection}</span>
               {isDemo ? (
-                <span className="ml-2 hidden items-center gap-1 rounded-full border border-[#F4B544]/40 bg-[#F4B544]/10 px-2.5 py-0.5 text-[10.5px] font-semibold text-[#F4B544] xl:inline-flex">
-                  <Eye className="h-2.5 w-2.5" />
-                  DEMO MODE — Read only
+                <span className="ml-2 hidden items-center gap-1 rounded-full border border-[#F4B544]/40 bg-[#F4B544]/10 px-2.5 py-0.5 text-[11px] font-semibold text-[#F4B544] xl:inline-flex">
+                  <Eye className="h-3 w-3" />
+                  DEMO MODE — Shared workspace
                 </span>
               ) : (
-                <span className="ml-2 hidden items-center gap-1 rounded-full border border-edge bg-surface px-2 py-0.5 text-[10.5px] text-muted xl:inline-flex">
-                  <Lock className="h-2.5 w-2.5 text-[#FF6678]" />
+                <span className="ml-2 hidden items-center gap-1 rounded-full border border-edge bg-surface px-2.5 py-0.5 text-[11px] text-muted xl:inline-flex">
+                  <Lock className="h-3 w-3 text-[#FF6678]" />
                   Authenticated session
                 </span>
               )}
@@ -449,13 +453,40 @@ export default function AppLayout() {
               <div className="flex flex-wrap items-center gap-2">
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-[#F4B544]/45 bg-[#F4B544]/15 px-2.5 py-0.5 text-[11px] font-bold tracking-wide text-[#F4B544]">
                   <Eye className="h-3 w-3" />
-                  DEMO MODE — Read only
-                </span>
-                <span className="text-ink/90">
-                  Exploring the seeded sample project. Editing, deletion, AI runs, and brief modifications are disabled.
+                  DEMO MODE — Changes are shared with other demo visitors.
                 </span>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={resettingDemo}
+                  onClick={async () => {
+                    if (
+                      !window.confirm(
+                        'Reset the shared UrbanCart demo workspace back to its original client request, requirements, brief, proposals, and history? Any temporary edits made in demo mode will be replaced.'
+                      )
+                    ) {
+                      return;
+                    }
+                    setResettingDemo(true);
+                    try {
+                      await resetDemoProject(activeProject?.id || 'proj_breifley_demo');
+                      toast('Demo workspace reset to pristine UrbanCart state', { tone: 'success' });
+                    } catch (e) {
+                      toast('Could not reset demo data', { description: e.message, tone: 'error' });
+                    } finally {
+                      setResettingDemo(false);
+                    }
+                  }}
+                  className="btn-secondary btn-sm !border-[#F4B544]/40 !py-1 text-[11px]"
+                >
+                  {resettingDemo ? (
+                    <Loader2 className="h-3 w-3 animate-spin text-[#F4B544]" />
+                  ) : (
+                    <RotateCcw className="h-3 w-3 text-[#F4B544]" />
+                  )}
+                  {resettingDemo ? 'Resetting…' : 'Reset Demo Data'}
+                </button>
                 <button
                   type="button"
                   onClick={async () => {

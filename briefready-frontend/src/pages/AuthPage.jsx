@@ -125,7 +125,7 @@ export default function AuthPage({ initialMode = 'login' }) {
       const res = await enterDemo();
       setAuthState('success');
       toast('Demo workspace active', {
-        description: 'Exploring UrbanCart sample in read-only demo mode.',
+        description: 'Exploring interactive shared UrbanCart workspace.',
         tone: 'info',
       });
       const dest = res?.demoProjectId ? `/app/analysis/${res.demoProjectId}` : '/app';
@@ -309,7 +309,7 @@ export default function AuthPage({ initialMode = 'login' }) {
                   <p className="mt-1 text-xs leading-relaxed text-muted">
                     {mode === 'login'
                       ? 'Access your saved scope analyses, ScopeGuard clauses, and project briefs.'
-                      : 'Personalize your local BREIFLEY workspace with your name and studio role.'}
+                      : 'Create your BREIFLEY workspace profile with your name and studio role.'}
                   </p>
                 </div>
 
@@ -544,7 +544,7 @@ export default function AuthPage({ initialMode = 'login' }) {
                     ) : (
                       <Play className="h-3.5 w-3.5 text-[#FF6678]" />
                     )}
-                    {demoLoading ? 'Starting Read-Only Demo…' : 'Try Demo (No Sign-Up · Read Only)'}
+                    {demoLoading ? 'Starting Live Demo…' : 'Try Live Demo (No Sign-Up)'}
                   </button>
 
                   <Link to="/" className="btn-ghost w-full !py-2 text-xs font-medium text-muted hover:text-ink">

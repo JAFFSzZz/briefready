@@ -160,6 +160,8 @@ export const fetchSession = () => request('GET', '/auth/me');
 export const loginRequest = (body) => request('POST', '/auth/login', body);
 export const registerRequest = (body) => request('POST', '/auth/register', body);
 export const demoSessionRequest = () => request('POST', '/auth/demo', {});
+export const resetDemoProjectRemote = (id = 'proj_breifley_demo') =>
+  request('POST', `/projects/${encodeURIComponent(id)}/reset`, { confirm: true });
 export async function logoutRequest() {
   try {
     return await request('POST', '/auth/logout', {});

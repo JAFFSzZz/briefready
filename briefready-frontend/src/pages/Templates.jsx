@@ -71,7 +71,7 @@ export default function Templates() {
           role="status"
           className="rounded-xl border border-[#F4B544]/35 bg-[#F4B544]/10 px-4 py-3 text-xs text-[#F4B544]"
         >
-          Demo mode is read-only — launching starter templates requires signing up for a free workspace account.
+          Shared UrbanCart demo — launching new template projects is disabled here. Sign up for a free workspace account to create separate projects.
         </div>
       )}
 
@@ -130,7 +130,7 @@ export default function Templates() {
                   className="btn-primary mt-5 w-full !py-2.5"
                 >
                   {isDemo ? (
-                    <span>Read-only in Demo Mode</span>
+                    <span>Create Account to Launch</span>
                   ) : isBusy ? (
                     <>
                       <Loader2 className="h-4 w-4 animate-spin" />

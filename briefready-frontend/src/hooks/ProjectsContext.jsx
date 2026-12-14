@@ -28,6 +28,7 @@ export function ProjectsProvider({ children }) {
   const [projectsError, setProjectsError] = useState('');
   const [legacyProjects, setLegacyProjects] = useState(readLegacyLocalProjects);
   const [activeId, setActiveId] = useState(() => load('activeId', null));
+  const [demoResetNonce, setDemoResetNonce] = useState(0);
   const [settings, setSettings] = useState(() => {
     const stored = load('settings', {});
     const theme = stored.theme || (stored.darkMode === false ? 'dark' : 'dark');
@@ -149,6 +150,20 @@ export function ProjectsProvider({ children }) {
     setSettings(DEFAULT_SETTINGS);
   }, [clearProjects]);
 
+  const resetDemoProject = useCallback(
+    async (id = 'proj_breifley_demo') => {
+      const res = await api.resetDemoProjectRemote(id);
+      if (res?.project) {
+        replaceProject(res.project);
+        setActiveId(res.project.id);
+        setDemoResetNonce((n) => n + 1);
+        return res.project;
+      }
+      return null;
+    },
+    [replaceProject]
+  );
+
   const importLegacyProjects = useCallback(async () => {
     if (!legacyProjects.length) return 0;
     const imported = [];
@@ -196,6 +211,8 @@ export function ProjectsProvider({ children }) {
       deleteProject,
       clearProjects,
       resetEverything,
+      resetDemoProject,
+      demoResetNonce,
       legacyProjects,
       importLegacyProjects,
       dismissLegacyProjects,
@@ -216,6 +233,8 @@ export function ProjectsProvider({ children }) {
       deleteProject,
       clearProjects,
       resetEverything,
+      resetDemoProject,
+      demoResetNonce,
       legacyProjects,
       importLegacyProjects,
       dismissLegacyProjects,

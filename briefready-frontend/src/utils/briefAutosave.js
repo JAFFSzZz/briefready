@@ -60,6 +60,7 @@ export function createSerializedBriefSaver({
   let activePromise = null;
   let debounceTimer = null;
   let disposed = false;
+  let flushOnDispose = false;
 
   function emitState() {
     if (disposed) return;
@@ -83,68 +84,73 @@ export function createSerializedBriefSaver({
     inFlight = true;
     queuedSave = { silent: initialSilent };
 
-    while (queuedSave && !disposed) {
-      const { silent } = queuedSave;
-      queuedSave = null;
-
-      const draftSnapshot = { ...latestDraft };
-      const projectAtDispatch = latestProject;
-      const patch = buildBriefPatchPayload(draftSnapshot, projectAtDispatch);
-
-      saveState = 'saving';
-      error = '';
-      conflictError = false;
-      emitState();
-
-      try {
-        const res = await saveRemote(projectAtDispatch.id, {
-          ...patch,
-          expectedVersion: projectAtDispatch.version,
-        });
-        if (disposed) return;
-
-        if (res?.project) {
-          latestProject = res.project;
-          onProjectSynced(res.project);
-        }
-        lastSavedDraft = draftSnapshot;
-
-        // If user typed while save was in-flight, immediately queue/run next serialized save
-        const userEditedDuringFlight = !draftsEqual(latestDraft, draftSnapshot);
-        if (userEditedDuringFlight) {
-          if (!queuedSave) {
-            queuedSave = { silent: true };
-          }
-          saveState = 'saving';
-          emitState();
-          continue;
-        }
-
-        if (!queuedSave) {
-          saveState = 'saved';
-          error = '';
-          conflictError = false;
-          emitState();
-          if (!silent) {
-            onSaveSuccess(res?.project || latestProject);
-          }
-        }
-      } catch (e) {
-        if (disposed) return;
-        // Stop queued retries cleanly so we never loop endlessly on 403/404/409/500
+    try {
+      while (queuedSave && (!disposed || flushOnDispose)) {
+        const { silent } = queuedSave;
         queuedSave = null;
-        inFlight = false;
-        saveState = 'error';
-        error = e?.message || 'Failed to save brief to server.';
-        conflictError = e?.status === 409 || e?.code === 'VERSION_CONFLICT';
-        emitState();
-        onSaveError(e, { isConflict: conflictError, silent });
-        return;
-      }
-    }
 
-    inFlight = false;
-    activePromise = null;
+        const draftSnapshot = { ...latestDraft };
+        const projectAtDispatch = latestProject;
+        const patch = buildBriefPatchPayload(draftSnapshot, projectAtDispatch);
+
+        saveState = 'saving';
+        error = '';
+        conflictError = false;
+        emitState();
+
+        try {
+          const res = await saveRemote(projectAtDispatch.id, {
+            ...patch,
+            expectedVersion: projectAtDispatch.version,
+          });
+          if (!res?.project?.id) {
+            throw new Error('Server did not confirm persisted brief state.');
+          }
+
+          latestProject = res.project;
+          lastSavedDraft = draftSnapshot;
+          onProjectSynced(res.project);
+
+          const userEditedDuringFlight = !draftsEqual(latestDraft, draftSnapshot);
+          if (disposed && !flushOnDispose) return;
+
+          // If user typed while save was in-flight, immediately queue/run next serialized save
+          if (userEditedDuringFlight) {
+            if (!queuedSave) {
+              queuedSave = { silent: true };
+            }
+            saveState = 'saving';
+            emitState();
+            continue;
+          }
+
+          if (!queuedSave) {
+            saveState = 'saved';
+            error = '';
+            conflictError = false;
+            emitState();
+            if (!silent && !disposed) {
+              onSaveSuccess(res.project);
+            }
+          }
+        } catch (e) {
+          // Stop queued retries cleanly so we never loop endlessly on 403/404/409/500
+          queuedSave = null;
+          flushOnDispose = false;
+          saveState = 'error';
+          error = e?.message || 'Failed to save brief to server.';
+          conflictError = e?.status === 409 || e?.code === 'VERSION_CONFLICT';
+          if (disposed) return;
+          emitState();
+          onSaveError(e, { isConflict: conflictError, silent });
+          return;
+        }
+      }
+    } finally {
+      inFlight = false;
+      activePromise = null;
+      flushOnDispose = false;
+    }
   }
 
   function flush({ silent = false } = {}) {
@@ -226,16 +232,38 @@ export function createSerializedBriefSaver({
     };
   }
 
-  function dispose() {
-    disposed = true;
+  function hasUnsavedChanges() {
+    return !draftsEqual(latestDraft, lastSavedDraft);
+  }
+
+  function activate() {
+    disposed = false;
+    flushOnDispose = false;
+  }
+
+  function dispose({ flushPending = false } = {}) {
     clearDebounce();
-    queuedSave = null;
+    disposed = true;
+    if (flushPending && hasUnsavedChanges()) {
+      flushOnDispose = true;
+      if (!inFlight) {
+        activePromise = runSaveQueue(true);
+        activePromise.catch(() => {});
+      } else {
+        queuedSave = { silent: queuedSave ? queuedSave.silent : true };
+      }
+    } else {
+      flushOnDispose = false;
+      queuedSave = null;
+    }
   }
 
   return {
     updateDraft,
     flush,
     syncExternalProject,
+    hasUnsavedChanges,
+    activate,
     getSnapshot,
     dispose,
   };

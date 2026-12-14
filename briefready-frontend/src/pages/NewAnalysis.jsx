@@ -15,6 +15,7 @@ import {
   Wand2,
 } from 'lucide-react';
 import PageHeader from '../components/PageHeader';
+import InfoTooltip from '../components/ui/InfoTooltip';
 import ToggleSwitch from '../components/ui/ToggleSwitch';
 import TiltCard from '../components/motion/TiltCard';
 import { SpotlightCard } from '../components/motion/PageTransition';
@@ -63,7 +64,7 @@ export default function NewAnalysis() {
 
   async function onAnalyze(override = null) {
     if (isDemo) {
-      setError('Demo workspace is read-only. Create a free account to analyze custom requests.');
+      setError('Shared UrbanCart demo cannot create separate projects. Create a free account to analyze custom requests.');
       return;
     }
     const rawText = override?.text ?? text;
@@ -165,6 +166,11 @@ export default function NewAnalysis() {
           <span className="inline-flex items-center gap-1.5 rounded-full border border-[#F21D36]/30 bg-[#F21D36]/10 px-2.5 py-0.5 text-[11px] font-medium text-[#FF6678]">
             <Sparkles className="h-3 w-3" />
             Intake Studio
+            <InfoTooltip
+              label="About Analyze Brief"
+              side="bottom"
+              text="Extract requirements and supporting evidence from the client's brief."
+            />
           </span>
         }
         title="Analyze a client request"
@@ -176,7 +182,7 @@ export default function NewAnalysis() {
           role="status"
           className="rounded-xl border border-[#F4B544]/35 bg-[#F4B544]/10 px-4 py-3 text-xs text-[#F4B544]"
         >
-          Demo mode is read-only — running new scope analyses is disabled. Exit demo mode or register a free account to analyze custom requests.
+          Shared UrbanCart demo — creating new projects is disabled here. Edit UrbanCart directly, or exit demo mode / register a free account to analyze separate requests.
         </div>
       )}
 
@@ -287,6 +293,10 @@ export default function NewAnalysis() {
               <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-muted">
                 <ShieldCheck className="h-3.5 w-3.5 text-[#FF6678]" />
                 <span>Redact emails & phones</span>
+                <InfoTooltip
+                  label="About PII redaction"
+                  text="Masks email addresses, phone numbers, and personal names locally before analysis."
+                />
                 <ToggleSwitch size="sm" checked={redactPII} onChange={setRedactPII} disabled={loading} />
               </label>
             </div>

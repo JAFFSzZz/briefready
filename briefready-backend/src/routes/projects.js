@@ -1,6 +1,13 @@
 import { Router } from 'express';
+import rateLimit from 'express-rate-limit';
 import { AppError } from '../utils/errors.js';
-import { requireAuth, requireCsrf, requireWritableUser } from '../middleware/auth.js';
+import { DEMO_PROJECT_ID, DEMO_USER_ID, resetDemoProject } from '../db/seedDemo.js';
+import {
+  requireAuth,
+  requireCsrf,
+  requireDemoProjectScope,
+  requireNonDemo,
+} from '../middleware/auth.js';
 import { VALID_SCOPES, VALID_STATUSES, normalizeCategory } from '../validation/schemas.js';
 
 function getExpectedVersion(req) {
@@ -11,8 +18,21 @@ function getExpectedVersion(req) {
   return undefined;
 }
 
-export function createProjectsRouter({ projectRepo }) {
+export function createProjectsRouter({ projectRepo, db = null, config = null, resetDemo = resetDemoProject }) {
   const router = Router();
+  const demoResetLimiter = rateLimit({
+    windowMs: config?.demoAiRateLimitWindowMs || 15 * 60 * 1000,
+    max: config?.demoResetRateLimitMax || 10,
+    standardHeaders: true,
+    legacyHeaders: false,
+    handler: (_req, res) => {
+      res.status(429).json({
+        ok: false,
+        code: 'RATE_LIMITED',
+        error: 'Too many demo reset requests. Please wait a moment and try again.',
+      });
+    },
+  });
 
   router.use(requireAuth, requireCsrf);
 
@@ -25,7 +45,7 @@ export function createProjectsRouter({ projectRepo }) {
     }
   });
 
-  router.post('/', requireWritableUser, async (req, res, next) => {
+  router.post('/', requireNonDemo, async (req, res, next) => {
     try {
       const body = req.body;
       if (!body || typeof body !== 'object') {
@@ -47,7 +67,7 @@ export function createProjectsRouter({ projectRepo }) {
     }
   });
 
-  router.patch('/:id', requireWritableUser, async (req, res, next) => {
+  router.patch('/:id', requireDemoProjectScope((req) => req.params.id), async (req, res, next) => {
     try {
       const body = req.body;
       if (!body || typeof body !== 'object') {
@@ -66,7 +86,7 @@ export function createProjectsRouter({ projectRepo }) {
     }
   });
 
-  router.delete('/:id', requireWritableUser, async (req, res, next) => {
+  router.delete('/:id', requireNonDemo, async (req, res, next) => {
     try {
       await projectRepo.deleteForUser(req.params.id, req.user, getExpectedVersion(req));
       res.json({ ok: true });
@@ -75,7 +95,7 @@ export function createProjectsRouter({ projectRepo }) {
     }
   });
 
-  router.post('/:id/requirements', requireWritableUser, async (req, res, next) => {
+  router.post('/:id/requirements', requireDemoProjectScope((req) => req.params.id), async (req, res, next) => {
     try {
       const b = req.body;
       if (!b || typeof b !== 'object' || !String(b.name || '').trim()) {
@@ -129,7 +149,7 @@ export function createProjectsRouter({ projectRepo }) {
     }
   });
 
-  router.patch('/:id/requirements/:reqId', requireWritableUser, async (req, res, next) => {
+  router.patch('/:id/requirements/:reqId', requireDemoProjectScope((req) => req.params.id), async (req, res, next) => {
     try {
       const b = req.body;
       if (!b || typeof b !== 'object') {
@@ -155,7 +175,7 @@ export function createProjectsRouter({ projectRepo }) {
     }
   });
 
-  router.post('/:id/proposals/:proposalId/reject', requireWritableUser, async (req, res, next) => {
+  router.post('/:id/proposals/:proposalId/reject', requireDemoProjectScope((req) => req.params.id), async (req, res, next) => {
     try {
       const project = await projectRepo.rejectProposalForUser(
         req.params.id,
@@ -164,6 +184,26 @@ export function createProjectsRouter({ projectRepo }) {
         getExpectedVersion(req)
       );
       res.json({ project });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/:id/reset', demoResetLimiter, async (req, res, next) => {
+    try {
+      if (req.user?.id !== DEMO_USER_ID || req.params.id !== DEMO_PROJECT_ID) {
+        throw new AppError(
+          403,
+          'DEMO_RESET_FORBIDDEN',
+          'Reset is permitted only for the dedicated shared demo workspace.'
+        );
+      }
+      if (req.body?.confirm !== true) {
+        throw new AppError(400, 'CONFIRMATION_REQUIRED', 'Explicit confirmation is required to reset demo data.');
+      }
+      await resetDemo(db);
+      const project = await projectRepo.getByIdForUser(DEMO_PROJECT_ID, req.user.id, 'owner');
+      res.json({ ok: true, project });
     } catch (err) {
       next(err);
     }

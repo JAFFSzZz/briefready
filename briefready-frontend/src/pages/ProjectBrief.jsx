@@ -7,38 +7,46 @@ import {
   FileText,
   ListChecks,
   Loader2,
+  Lock,
   Printer,
   RefreshCw,
   RotateCcw,
   Save,
 } from 'lucide-react';
 import PageHeader from '../components/PageHeader';
+import InfoTooltip from '../components/ui/InfoTooltip';
 import ProjectPicker from '../components/ProjectPicker';
 import NoProject from '../components/NoProject';
 import CopyButton from '../components/CopyButton';
 import DeliverablesChecklist from '../components/DeliverablesChecklist';
 import MockNotice from '../components/MockNotice';
-import { useAuth } from '../hooks/AuthContext';
 import { useProjects } from '../hooks/ProjectsContext';
 import { useToast } from '../hooks/ToastContext';
 import * as api from '../services/api';
 import { BRIEF_FIELDS, TBC, briefToText, buildBrief, buildChecklist, effectiveBrief } from '../utils/brief';
 import { createSerializedBriefSaver } from '../utils/briefAutosave';
+import { isProjectReadOnly } from '../utils/project';
 import { cx, formatDate } from '../utils/helpers';
 
 const Workspace3DStage = lazy(() => import('../components/three/Workspace3DStage'));
 
 export default function ProjectBrief() {
-  const { activeProject: project } = useProjects();
+  const { activeProject: project, projectsLoading, demoResetNonce } = useProjects();
+  if (!project && projectsLoading) {
+    return (
+      <div className="card p-8 text-center text-xs text-muted">
+        Loading saved project brief…
+      </div>
+    );
+  }
   if (!project) return <NoProject text="Analyze a client request to generate an editable project brief." />;
-  return <BriefEditor key={project.id} project={project} />;
+  return <BriefEditor key={`${project.id}-${demoResetNonce}`} project={project} />;
 }
 
 function BriefEditor({ project }) {
-  const { isDemo } = useAuth();
   const { replaceProject, refreshProject, settings } = useProjects();
   const { toast } = useToast();
-  const readOnly = Boolean(isDemo || project.currentUserRole === 'viewer');
+  const readOnly = isProjectReadOnly({ project });
 
   const [draft, setDraft] = useState(() => effectiveBrief(project));
   const [saveUi, setSaveUi] = useState({ saveState: 'saved', error: '', conflictError: false });
@@ -84,8 +92,20 @@ function BriefEditor({ project }) {
   }, [project]);
 
   useEffect(() => {
-    return () => saverRef.current?.dispose();
+    const saver = saverRef.current;
+    saver?.activate?.();
+    return () => saver?.dispose({ flushPending: true });
   }, []);
+
+  useEffect(() => {
+    if (saveUi.saveState !== 'saving' && saveUi.saveState !== 'dirty') return undefined;
+    const onBeforeUnload = (e) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [saveUi.saveState]);
 
   const generated = project.briefBase?.fields || buildBrief(project);
   const { saveState, error, conflictError } = saveUi;
@@ -234,10 +254,19 @@ function BriefEditor({ project }) {
             <span className="inline-flex items-center gap-1.5 rounded-full border border-[#F21D36]/30 bg-[#F21D36]/10 px-2.5 py-0.5 text-[11px] font-semibold text-[#FF5266]">
               <FileText className="h-3 w-3" />
               Document Studio
+              <InfoTooltip
+                label="About Project Brief"
+                side="bottom"
+                text="Review and refine the structured project agreement. Confirmed items stay separated from To be confirmed gaps."
+              />
             </span>
           }
           title="Project Brief"
-          subtitle="Built strictly from confirmed details. Unresolved items stay marked “To be confirmed”. Edit any section directly like a document."
+          subtitle={
+            readOnly
+              ? 'Built strictly from confirmed details. Unresolved items stay marked “To be confirmed”. Read-only view (Viewer role) — editors and owners can edit, regenerate, or save changes.'
+              : 'Built strictly from confirmed details. Unresolved items stay marked “To be confirmed”. Click any section to edit directly — changes autosave automatically.'
+          }
           actions={
             <>
               {!readOnly && (
@@ -287,7 +316,8 @@ function BriefEditor({ project }) {
           <div className="mb-5 flex flex-wrap items-center gap-3 text-xs">
             {readOnly ? (
               <span className="inline-flex items-center gap-1.5 rounded-full border border-[#F4B544]/35 bg-[#F4B544]/10 px-3 py-1 font-medium text-[#F4B544]">
-                Read-only viewer mode — export Markdown, PDF, or Print anytime
+                <Lock className="h-3 w-3 shrink-0" />
+                Read-only view (Viewer role) — editing and regeneration are locked. Copy, .md, PDF export, and Print remain available.
               </span>
             ) : (
               <>
@@ -308,10 +338,16 @@ function BriefEditor({ project }) {
                     </>
                   )}
                 </span>
-                <button type="button" onClick={regenerate} disabled={busy || saveState === 'saving'} className="btn-ghost btn-sm">
-                  {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
-                  Regenerate from scope
-                </button>
+                <span className="inline-flex items-center gap-1">
+                  <button type="button" onClick={regenerate} disabled={busy || saveState === 'saving'} className="btn-ghost btn-sm">
+                    {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+                    Regenerate from scope
+                  </button>
+                  <InfoTooltip
+                    label="About regenerating brief"
+                    text="Rebuilds every brief section directly from current confirmed requirements and overwrites manual edits."
+                  />
+                </span>
               </>
             )}
           </div>
@@ -444,7 +480,10 @@ function BriefEditor({ project }) {
               <input
                 aria-label="Project name"
                 readOnly={readOnly}
-                className="mt-2 w-full border-0 bg-transparent p-0 text-3xl font-bold tracking-[-0.03em] text-ink outline-none focus:text-ink sm:text-4xl"
+                className={cx(
+                  'mt-2 w-full border-0 bg-transparent p-0 text-3xl font-bold tracking-[-0.03em] text-ink outline-none sm:text-4xl',
+                  readOnly ? 'cursor-default focus:ring-0' : 'focus:text-ink'
+                )}
                 value={draft.name}
                 onChange={(e) => handleFieldChange('name', e.target.value)}
               />
@@ -489,7 +528,10 @@ function BriefEditor({ project }) {
                       onChange={(e) => handleFieldChange(k, e.target.value)}
                       rows={bigAreas.has(k) ? 3 : Math.max(1, val.split('\n').length)}
                       className={cx(
-                        'w-full resize-y rounded-xl border border-transparent bg-surface/60 px-3.5 py-2.5 text-[14px] leading-relaxed text-ink outline-none transition hover:border-edge focus:border-[#F21D36] focus:bg-surface print:resize-none print:border-0 print:bg-transparent print:p-0',
+                        'w-full resize-y rounded-xl border border-transparent px-3.5 py-2.5 text-[14px] leading-relaxed text-ink outline-none transition print:resize-none print:border-0 print:bg-transparent print:p-0',
+                        readOnly
+                          ? 'cursor-default resize-none bg-surface/40 focus:border-transparent focus:ring-0'
+                          : 'bg-surface/60 hover:border-edge focus:border-[#F21D36] focus:bg-surface',
                         isTbc && 'italic text-muted'
                       )}
                     />

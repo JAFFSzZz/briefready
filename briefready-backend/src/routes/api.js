@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import rateLimit from 'express-rate-limit';
 import {
   analyzeRequestService,
   applyUpdatesService,
@@ -12,7 +13,14 @@ import {
   validateProcessReplyRequest,
   validateProjectPayload,
 } from '../validation/schemas.js';
-import { requireAuth, requireCsrf, requireWritableUser } from '../middleware/auth.js';
+import { DEMO_PROJECT_ID } from '../db/seedDemo.js';
+import {
+  isDemoSession,
+  requireAuth,
+  requireCsrf,
+  requireDemoProjectScope,
+  requireNonDemo,
+} from '../middleware/auth.js';
 import { parseExpectedVersion } from '../repositories/projectRepo.js';
 import { AppError } from '../utils/errors.js';
 
@@ -27,6 +35,21 @@ function getExpectedVersion(req, payloadProject = null) {
 export function createApiRouter({ config, db, projectRepo, llmCall, clientFactory } = {}) {
   const router = Router();
   const deps = { config, llmCall, clientFactory };
+
+  const demoAiLimiter = rateLimit({
+    windowMs: config?.demoAiRateLimitWindowMs || 15 * 60 * 1000,
+    max: config?.demoAiRateLimitMax || 15,
+    standardHeaders: true,
+    legacyHeaders: false,
+    skip: (req) => !isDemoSession(req),
+    handler: (_req, res) => {
+      res.status(429).json({
+        ok: false,
+        code: 'DEMO_AI_RATE_LIMITED',
+        error: 'Demo AI operation limit reached. Please wait a few minutes or create a free account.',
+      });
+    },
+  });
 
   router.get('/health', async (_req, res) => {
     const database = db ? await db.checkHealth() : { configured: false, connected: false };
@@ -48,6 +71,9 @@ export function createApiRouter({ config, db, projectRepo, llmCall, clientFactor
 
   async function resolveAuthoritativeProject(req, payloadProject, minRole = 'viewer') {
     const targetId = req.body?.projectId || payloadProject?.id;
+    if (isDemoSession(req) && targetId !== DEMO_PROJECT_ID) {
+      throw new AppError(403, 'DEMO_SCOPE_RESTRICTED', 'Demo sessions can only operate on the dedicated demo project.');
+    }
     if (!projectRepo || !targetId) return { project: payloadProject, persisted: false };
 
     const isExplicitStateless = req.body?.stateless === true;
@@ -72,7 +98,7 @@ export function createApiRouter({ config, db, projectRepo, llmCall, clientFactor
     }
   }
 
-  router.post('/analyze', requireWritableUser, async (req, res, next) => {
+  router.post('/analyze', requireNonDemo, async (req, res, next) => {
     try {
       const input = validateAnalyzeRequest(req.body);
       const result = await analyzeRequestService(input, deps);
@@ -98,7 +124,10 @@ export function createApiRouter({ config, db, projectRepo, llmCall, clientFactor
     }
   });
 
-  router.post('/validate-scope', requireWritableUser, async (req, res, next) => {
+  router.post(
+    '/validate-scope',
+    requireDemoProjectScope((req) => req.body?.projectId || req.body?.project?.id),
+    async (req, res, next) => {
     try {
       const rawProject = validateProjectPayload(req.body);
       const { project, persisted } = await resolveAuthoritativeProject(req, rawProject, 'editor');
@@ -119,7 +148,11 @@ export function createApiRouter({ config, db, projectRepo, llmCall, clientFactor
     }
   });
 
-  router.post('/generate-brief', requireWritableUser, async (req, res, next) => {
+  router.post(
+    '/generate-brief',
+    demoAiLimiter,
+    requireDemoProjectScope((req) => req.body?.projectId || req.body?.project?.id),
+    async (req, res, next) => {
     try {
       const rawProject = validateProjectPayload(req.body);
       const { project, persisted } = await resolveAuthoritativeProject(req, rawProject, 'editor');
@@ -153,7 +186,11 @@ export function createApiRouter({ config, db, projectRepo, llmCall, clientFactor
     }
   });
 
-  router.post('/process-reply', requireWritableUser, async (req, res, next) => {
+  router.post(
+    '/process-reply',
+    demoAiLimiter,
+    requireDemoProjectScope((req) => req.body?.projectId || req.body?.project?.id),
+    async (req, res, next) => {
     try {
       const input = validateProcessReplyRequest(req.body);
       const { project, persisted } = await resolveAuthoritativeProject(req, input.project, 'editor');
@@ -193,7 +230,10 @@ export function createApiRouter({ config, db, projectRepo, llmCall, clientFactor
     }
   });
 
-  router.post('/apply-updates', requireWritableUser, async (req, res, next) => {
+  router.post(
+    '/apply-updates',
+    requireDemoProjectScope((req) => req.body?.projectId || req.body?.project?.id),
+    async (req, res, next) => {
     try {
       const input = validateApplyUpdatesRequest(req.body);
       const { project, persisted } = await resolveAuthoritativeProject(req, input.project, 'owner');

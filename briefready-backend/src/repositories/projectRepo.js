@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { AppError } from '../utils/errors.js';
+import { DEMO_PROJECT_ID, DEMO_USER_ID } from '../db/seedDemo.js';
 import { validateAndApplyApprovedUpdate } from '../validation/schemas.js';
 
 export const ROLE_RANK = Object.freeze({
@@ -504,6 +505,14 @@ export function createProjectRepo(db) {
   }
 
   async function deleteForUser(projectId, userOrId, expectedVersion) {
+    const uid = extractUserId(userOrId);
+    if (projectId === DEMO_PROJECT_ID || uid === DEMO_USER_ID) {
+      throw new AppError(
+        403,
+        'DEMO_DELETE_FORBIDDEN',
+        'The shared demo project cannot be deleted. Use Reset Demo Data to restore its canonical state.'
+      );
+    }
     return db.withTransaction(async (tx) => {
       const { row: existing } = await assertProjectRole(projectId, userOrId, 'owner', tx, { lock: true });
       const expected = assertVersionMatches(existing, expectedVersion);

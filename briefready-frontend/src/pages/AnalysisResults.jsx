@@ -16,6 +16,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import PageHeader from '../components/PageHeader';
+import InfoTooltip from '../components/ui/InfoTooltip';
 import RequirementCard from '../components/RequirementCard';
 import AnnotatedText from '../components/AnnotatedText';
 import EvidenceQuote from '../components/EvidenceQuote';
@@ -28,11 +29,10 @@ const Workspace3DStage = lazy(() => import('../components/three/Workspace3DStage
 import MockNotice from '../components/MockNotice';
 import CopyButton from '../components/CopyButton';
 import NoProject from '../components/NoProject';
-import { useAuth } from '../hooks/AuthContext';
 import { useProjects } from '../hooks/ProjectsContext';
 import { useToast } from '../hooks/ToastContext';
 import * as api from '../services/api';
-import { computeReadiness, openQuestions, projectStats } from '../utils/project';
+import { computeReadiness, isProjectReadOnly, openQuestions, projectStats } from '../utils/project';
 import { cx } from '../utils/helpers';
 
 const FILTERS = [
@@ -71,10 +71,9 @@ export default function AnalysisResults() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { projects, activeProject, settings, setActiveId, replaceProject } = useProjects();
-  const { isDemo } = useAuth();
   const { toast } = useToast();
   const project = id ? projects.find((p) => p.id === id) : activeProject;
-  const readOnly = Boolean(isDemo || project?.currentUserRole === 'viewer');
+  const readOnly = isProjectReadOnly({ project });
 
   const [filter, setFilter] = useState('all');
   const [query, setQuery] = useState('');
@@ -220,6 +219,11 @@ export default function AnalysisResults() {
             <span className="inline-flex items-center gap-1.5 rounded-full border border-edge bg-surface px-2.5 py-0.5 text-[11px] font-medium text-ink">
               <span className="h-1.5 w-1.5 rounded-full bg-[#F21D36]" />
               Analysis Workspace
+              <InfoTooltip
+                label="About Analysis Workspace"
+                side="bottom"
+                text="Extract requirements and supporting evidence from the client's brief."
+              />
             </span>
             <SourceBadge source={project.source} />
             <span className="rounded-full border border-edge bg-surface px-2.5 py-0.5 text-[11px] font-medium tabular-nums text-muted">
@@ -584,6 +588,12 @@ export default function AnalysisResults() {
               />
             </div>
           </div>
+
+          {readOnly && (
+            <p className="mb-3 rounded-xl border border-[#F4B544]/30 bg-[#F4B544]/10 px-3.5 py-2 text-xs text-[#F4B544]">
+              Read-only view (Viewer role) — manual requirement editing is restricted to editors and owners. Click any card or highlighted phrase to inspect verbatim evidence.
+            </p>
+          )}
 
           <div className="space-y-3">
             {filteredReqs.length ? (

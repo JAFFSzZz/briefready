@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowRight, History, Plus, Search, Trash2 } from 'lucide-react';
 import PageHeader from '../components/PageHeader';
+import InfoTooltip from '../components/ui/InfoTooltip';
 import EmptyState from '../components/EmptyState';
 import SegmentedControl from '../components/ui/SegmentedControl';
 import { SourceBadge, StatusPill } from '../components/StatusBadge';
@@ -48,6 +49,11 @@ export default function HistoryPage() {
           <span className="inline-flex items-center gap-1.5 rounded-full border border-[#F21D36]/30 bg-[#F21D36]/10 px-2.5 py-0.5 text-[11px] font-medium text-[#FF6678]">
             <History className="h-3 w-3" />
             Project Archive
+            <InfoTooltip
+              label="About Change History"
+              side="bottom"
+              text="Track approved changes to project scope and saved project analyses."
+            />
           </span>
         }
         title="Analysis history"

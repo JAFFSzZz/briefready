@@ -3,7 +3,8 @@ import { useProjects } from '../hooks/ProjectsContext';
 
 export default function ProjectPicker({ label = 'Active project' }) {
   const { projects, activeProject, setActiveId } = useProjects();
-  if (!projects.length) return null;
+  const safeProjects = Array.isArray(projects) ? projects : [];
+  if (!safeProjects.length) return null;
   return (
     <div className="no-print mb-5 flex flex-wrap items-center gap-3">
       <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted">
@@ -16,7 +17,7 @@ export default function ProjectPicker({ label = 'Active project' }) {
         value={activeProject?.id || ''}
         onChange={(e) => setActiveId(e.target.value)}
       >
-        {projects.map((p) => (
+        {safeProjects.map((p) => (
           <option key={p.id} value={p.id}>
             {p.name}
             {p.category ? ` · ${p.category}` : ''}

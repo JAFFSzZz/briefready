@@ -6,7 +6,7 @@ import { cx } from '../../utils/helpers';
  * options: Array<{ value: string, label: string, count?: number, icon?: Component }>
  */
 export default function SegmentedControl({
-  options,
+  options = [],
   value,
   onChange,
   layoutId,
@@ -14,6 +14,7 @@ export default function SegmentedControl({
   size = 'sm',
   className = '',
 }) {
+  const safeOptions = Array.isArray(options) ? options : [];
   return (
     <div
       className={cx(
@@ -21,9 +22,9 @@ export default function SegmentedControl({
         fullWidth && 'grid',
         className
       )}
-      style={fullWidth ? { gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` } : undefined}
+      style={fullWidth ? { gridTemplateColumns: `repeat(${Math.max(1, safeOptions.length)}, minmax(0, 1fr))` } : undefined}
     >
-      {options.map((opt) => {
+      {safeOptions.map((opt) => {
         const active = opt.value === value;
         const Icon = opt.icon;
         return (

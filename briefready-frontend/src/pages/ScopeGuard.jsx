@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import PageHeader from '../components/PageHeader';
+import InfoTooltip from '../components/ui/InfoTooltip';
 import ProjectPicker from '../components/ProjectPicker';
 import NoProject from '../components/NoProject';
 import EvidenceQuote from '../components/EvidenceQuote';
@@ -25,10 +26,11 @@ import { SpotlightCard } from '../components/motion/PageTransition';
 import { ScopeBadge, StatusBadge, TypeBadge } from '../components/StatusBadge';
 
 const Workspace3DStage = lazy(() => import('../components/three/Workspace3DStage'));
-import { useAuth } from '../hooks/AuthContext';
 import { useProjects } from '../hooks/ProjectsContext';
 import { useToast } from '../hooks/ToastContext';
 import * as api from '../services/api';
+import { isProjectReadOnly } from '../utils/project';
+import { buildScopeGuardData } from '../utils/scopeGuard';
 import { cx, nowISO } from '../utils/helpers';
 
 const SECTIONS = [
@@ -69,7 +71,6 @@ const EMPTY = {
 
 export default function ScopeGuard() {
   const { activeProject: project, updateProject, replaceProject } = useProjects();
-  const { isDemo } = useAuth();
   const { toast } = useToast();
 
   const [filter, setFilter] = useState('all');
@@ -89,42 +90,17 @@ export default function ScopeGuard() {
 
   if (!project) return <NoProject />;
 
-  const readOnly = Boolean(isDemo || project.currentUserRole === 'viewer');
-
-  const items = { included: [], pending: [], excluded: [] };
-  project.requirements.forEach((r) => {
-    if (r.status === 'missing') return;
-    items[r.scope]?.push({
-      id: r.id,
-      name: r.name,
-      value: r.value,
-      status: r.status,
-      scope: r.scope,
-      category: r.category,
-      evidence: r.evidence,
-      explanation: r.explanation,
-    });
-  });
-
-  (project.proposals || [])
-    .filter((p) => p.decision === 'pending' && p.type === 'Add')
-    .forEach((p) => {
-      items.pending.push({
-        id: p.id,
-        name: p.reqName,
-        value: p.proposedValue,
-        status: 'unclear',
-        scope: 'pending',
-        category: p.category,
-        proposed: true,
-        evidence: [{ messageId: p.messageId, quote: p.quote, start: p.start, end: p.end }],
-        explanation: 'New request from a client reply. Remains outside confirmed scope until accepted.',
-      });
-    });
-
-  const categories = [...new Set(Object.values(items).flat().map((i) => i.category))];
-  const missingCount = project.requirements.filter((r) => r.status === 'missing').length;
-  const visible = (k) => items[k].filter((i) => category === 'all' || i.category === category);
+  const readOnly = isProjectReadOnly({ project });
+  const {
+    requirements,
+    items,
+    categories,
+    missingCount,
+    scopeCheck,
+    scopeCheckOk,
+    scopeCheckIssues,
+  } = buildScopeGuardData(project);
+  const visible = (k) => (items[k] || []).filter((i) => category === 'all' || i.category === category);
 
   async function validate() {
     setChecking(true);
@@ -141,8 +117,9 @@ export default function ScopeGuard() {
       } else {
         updateProject(project.id, (p) => ({ ...p, scopeCheck: { ...data, source } }));
       }
-      toast(data.ok ? 'ScopeGuard check passed' : `${data.issues.length} scope issue(s) detected`, {
-        tone: data.ok ? 'success' : 'warning',
+      const issueCount = Array.isArray(data?.issues) ? data.issues.length : 0;
+      toast(data?.ok ? 'ScopeGuard check passed' : `${issueCount} scope issue(s) detected`, {
+        tone: data?.ok ? 'success' : 'warning',
       });
     } catch (e) {
       setError(e.message);
@@ -183,7 +160,7 @@ export default function ScopeGuard() {
   async function addExclusionClause(e) {
     e.preventDefault();
     if (addingClauseBusy || !newClause.name.trim()) return;
-    const nextNum = Math.max(0, ...project.requirements.map((r) => Number(r.id.slice(1)) || 0)) + 1;
+    const nextNum = Math.max(0, ...requirements.map((r) => Number(String(r?.id || '').slice(1)) || 0)) + 1;
     const clause = {
       id: `R${nextNum}`,
       key: `exclusion:${Date.now()}`,
@@ -234,6 +211,11 @@ export default function ScopeGuard() {
           <span className="inline-flex items-center gap-1.5 rounded-full border border-[#F21D36]/30 bg-[#F21D36]/10 px-2.5 py-0.5 text-[11px] font-semibold text-[#FF5266]">
             <ShieldCheck className="h-3 w-3" />
             Scope Boundary Control
+            <InfoTooltip
+              label="About ScopeGuard"
+              side="bottom"
+              text="Review confirmed, pending, and excluded requirements."
+            />
           </span>
         }
         title="ScopeGuard"
@@ -265,6 +247,12 @@ export default function ScopeGuard() {
       />
 
       <ProjectPicker />
+
+      {readOnly && (
+        <p className="rounded-xl border border-[#F4B544]/30 bg-[#F4B544]/10 px-3.5 py-2 text-xs text-[#F4B544]">
+          Read-only view (Viewer role) — adding exclusion clauses, editing clauses, and validating scope are restricted to editors and owners.
+        </p>
+      )}
 
       {/* Unified ScopeGuard Boundary Telemetry Ribbon */}
       <section className="overflow-hidden rounded-2xl border border-edge bg-surface/90">
@@ -343,7 +331,7 @@ export default function ScopeGuard() {
                 excluded={items.excluded}
                 activeFilter={filter}
                 pulseKey={shieldPulse}
-                shieldHealthy={project.scopeCheck ? project.scopeCheck.ok : true}
+                shieldHealthy={scopeCheckOk}
                 onSelectFilter={(next) => setFilter((cur) => (cur === next ? 'all' : next))}
                 caption="Drag to orbit · Click any layer to filter · Validate pulses shield"
               />
@@ -360,32 +348,34 @@ export default function ScopeGuard() {
         </p>
       )}
 
-      {project.scopeCheck && (
+      {scopeCheck && (
         <div
           className={cx(
             'card p-4',
-            project.scopeCheck.ok ? 'border-[#25D98A]/40' : 'border-[#F4B544]/40'
+            scopeCheckOk ? 'border-[#25D98A]/40' : 'border-[#F4B544]/40'
           )}
         >
           <p className="flex flex-wrap items-center gap-2 text-sm font-semibold text-ink">
-            {project.scopeCheck.ok ? (
+            {scopeCheckOk ? (
               <CheckCircle2 className="h-4 w-4 text-[#25D98A]" />
             ) : (
               <ShieldAlert className="h-4 w-4 text-[#F4B544]" />
             )}
             <span>
-              {project.scopeCheck.ok
-                ? 'All ScopeGuard evidence checks passed'
-                : `${project.scopeCheck.issues.length} scope integrity issue(s) found`}
+              {scopeCheckOk
+                ? scopeCheck.summary || 'All ScopeGuard evidence checks passed'
+                : `${scopeCheckIssues.length} scope integrity issue(s) found`}
             </span>
-            <span className="font-mono text-[11px] font-normal text-muted">
-              · {project.scopeCheck.source === 'mock' ? 'local demo check' : 'backend validation'}
-            </span>
+            {scopeCheck.source && (
+              <span className="font-mono text-[11px] font-normal text-muted">
+                · {scopeCheck.source === 'mock' ? 'local demo check' : 'backend validation'}
+              </span>
+            )}
           </p>
-          {!project.scopeCheck.ok && (
+          {!scopeCheckOk && scopeCheckIssues.length > 0 && (
             <ul className="mt-2.5 list-disc space-y-1 pl-5 text-xs text-muted">
-              {project.scopeCheck.issues.map((i, n) => (
-                <li key={n}>{i.message}</li>
+              {scopeCheckIssues.map((i, n) => (
+                <li key={n}>{i?.message || String(i)}</li>
               ))}
             </ul>
           )}

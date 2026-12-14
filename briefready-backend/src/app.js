@@ -76,7 +76,7 @@ export function createApp({ configOverrides = {}, pool = null, llmCall, clientFa
   });
 
   app.use('/api/auth', createAuthRouter({ authRepo, config, db }));
-  app.use('/api/projects', createProjectsRouter({ projectRepo }));
+  app.use('/api/projects', createProjectsRouter({ projectRepo, db, config }));
   app.use('/api', createApiRouter({ config, db, projectRepo, llmCall, clientFactory }));
 
   app.use((_req, res) => {
